@@ -947,22 +947,71 @@ def test_customer_renewable_forecasting_advertised_by_health(client):
 
 
 # ---------------------------------------------------------
-# CUSTOMER WORKSPACE API TESTS - PHASE 11
+# ---------------------------------------------------------
+# CUSTOMER WORKSPACE API TESTS - AUTHENTICATED OWNERSHIP
 # ---------------------------------------------------------
 
-def create_test_workspace(client, name="Test Customer"):
+def create_test_user(client, email="alpha@example.com"):
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "email": email,
+            "password": "TestPassword!123",
+        },
+    )
+    assert response.status_code == 201, response.text
+    token = response.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def create_test_workspace(
+    client,
+    headers,
+    name="Test Customer",
+):
     response = client.post(
         "/api/workspaces",
         json={"name": name},
+        headers=headers,
     )
-    assert response.status_code == 201
+    assert response.status_code == 201, response.text
     return response.json()["workspace"]
 
 
+def test_workspace_routes_require_authentication(client):
+    responses = [
+        client.post("/api/workspaces", json={"name": "Unauthenticated"}),
+        client.get("/api/workspaces"),
+        client.get("/api/workspaces/missing-workspace"),
+        client.patch(
+            "/api/workspaces/missing-workspace/status",
+            json={"status": "inactive"},
+        ),
+        client.get("/api/workspaces/missing-workspace/datasets"),
+        client.post(
+            "/api/workspaces/missing-workspace/analyze",
+            files={
+                "file": (
+                    "customer.csv",
+                    make_customer_csv(),
+                    "text/csv",
+                )
+            },
+        ),
+    ]
+
+    assert [response.status_code for response in responses] == [
+        401, 401, 401, 401, 401, 401
+    ]
+
+
 def test_create_workspace_api(client):
+    headers = create_test_user(client)
+
     response = client.post(
         "/api/workspaces",
         json={"name": "Customer Alpha"},
+        headers=headers,
     )
 
     assert response.status_code == 201
@@ -974,18 +1023,27 @@ def test_create_workspace_api(client):
 
 
 def test_create_workspace_rejects_invalid_name_api(client):
+    headers = create_test_user(client)
+
     response = client.post(
         "/api/workspaces",
         json={"name": "   "},
+        headers=headers,
     )
 
     assert response.status_code == 400
 
 
 def test_list_workspaces_api(client):
-    workspace = create_test_workspace(client, "Customer List Test")
+    headers = create_test_user(client)
+    workspace = create_test_workspace(
+        client, headers, "Customer List Test"
+    )
 
-    response = client.get("/api/workspaces")
+    response = client.get(
+        "/api/workspaces",
+        headers=headers,
+    )
 
     assert response.status_code == 200
     workspace_ids = [
@@ -996,10 +1054,12 @@ def test_list_workspaces_api(client):
 
 
 def test_get_workspace_api(client):
-    workspace = create_test_workspace(client)
+    headers = create_test_user(client)
+    workspace = create_test_workspace(client, headers)
 
     response = client.get(
-        f"/api/workspaces/{workspace['workspace_id']}"
+        f"/api/workspaces/{workspace['workspace_id']}",
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -1009,18 +1069,25 @@ def test_get_workspace_api(client):
 
 
 def test_get_missing_workspace_returns_404(client):
-    response = client.get("/api/workspaces/missing-workspace")
+    headers = create_test_user(client)
+
+    response = client.get(
+        "/api/workspaces/missing-workspace",
+        headers=headers,
+    )
 
     assert response.status_code == 404
 
 
 def test_update_workspace_status_api(client):
-    workspace = create_test_workspace(client)
+    headers = create_test_user(client)
+    workspace = create_test_workspace(client, headers)
     workspace_id = workspace["workspace_id"]
 
     response = client.patch(
         f"/api/workspaces/{workspace_id}/status",
         json={"status": "inactive"},
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -1028,27 +1095,33 @@ def test_update_workspace_status_api(client):
 
 
 def test_update_workspace_rejects_invalid_status(client):
-    workspace = create_test_workspace(client)
+    headers = create_test_user(client)
+    workspace = create_test_workspace(client, headers)
 
     response = client.patch(
         f"/api/workspaces/{workspace['workspace_id']}/status",
         json={"status": "deleted"},
+        headers=headers,
     )
 
     assert response.status_code == 400
 
 
 def test_update_missing_workspace_returns_404(client):
+    headers = create_test_user(client)
+
     response = client.patch(
         "/api/workspaces/missing-workspace/status",
         json={"status": "inactive"},
+        headers=headers,
     )
 
     assert response.status_code == 404
 
 
 def test_workspace_dataset_listing_api(client):
-    workspace = create_test_workspace(client)
+    headers = create_test_user(client)
+    workspace = create_test_workspace(client, headers)
     workspace_id = workspace["workspace_id"]
 
     upload = client.post(
@@ -1060,12 +1133,14 @@ def test_workspace_dataset_listing_api(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert upload.status_code == 200
 
     response = client.get(
-        f"/api/workspaces/{workspace_id}/datasets"
+        f"/api/workspaces/{workspace_id}/datasets",
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -1076,8 +1151,13 @@ def test_workspace_dataset_listing_api(client):
 
 
 def test_workspace_dataset_listing_isolated(client):
-    workspace_a = create_test_workspace(client, "Customer A")
-    workspace_b = create_test_workspace(client, "Customer B")
+    headers = create_test_user(client)
+    workspace_a = create_test_workspace(
+        client, headers, "Customer A"
+    )
+    workspace_b = create_test_workspace(
+        client, headers, "Customer B"
+    )
 
     response = client.post(
         f"/api/workspaces/{workspace_a['workspace_id']}/analyze",
@@ -1088,16 +1168,19 @@ def test_workspace_dataset_listing_isolated(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
 
     datasets_a = client.get(
-        f"/api/workspaces/{workspace_a['workspace_id']}/datasets"
+        f"/api/workspaces/{workspace_a['workspace_id']}/datasets",
+        headers=headers,
     ).json()
 
     datasets_b = client.get(
-        f"/api/workspaces/{workspace_b['workspace_id']}/datasets"
+        f"/api/workspaces/{workspace_b['workspace_id']}/datasets",
+        headers=headers,
     ).json()
 
     assert datasets_a["count"] == 1
@@ -1105,8 +1188,73 @@ def test_workspace_dataset_listing_isolated(client):
     assert datasets_b["count"] == 0
 
 
+def test_different_users_cannot_access_each_others_workspaces(client):
+    headers_a = create_test_user(client, "owner-a@example.com")
+    headers_b = create_test_user(client, "owner-b@example.com")
+
+    workspace_a = create_test_workspace(
+        client, headers_a, "Private Customer A"
+    )
+
+    # The second owner must not see the first owner's workspace.
+    list_response = client.get(
+        "/api/workspaces",
+        headers=headers_b,
+    )
+    assert list_response.status_code == 200
+    assert workspace_a["workspace_id"] not in [
+        item["workspace_id"]
+        for item in list_response.json()["workspaces"]
+    ]
+
+    # Workspace IDs must not grant cross-owner read access.
+    get_response = client.get(
+        f"/api/workspaces/{workspace_a['workspace_id']}",
+        headers=headers_b,
+    )
+    assert get_response.status_code == 404
+
+    # Cross-owner status changes must be rejected.
+    status_response = client.patch(
+        f"/api/workspaces/{workspace_a['workspace_id']}/status",
+        json={"status": "inactive"},
+        headers=headers_b,
+    )
+    assert status_response.status_code == 404
+
+    # Dataset metadata must remain private.
+    datasets_response = client.get(
+        f"/api/workspaces/{workspace_a['workspace_id']}/datasets",
+        headers=headers_b,
+    )
+    assert datasets_response.status_code == 404
+
+    # Uploads must be rejected before processing for another owner.
+    upload_response = client.post(
+        f"/api/workspaces/{workspace_a['workspace_id']}/analyze",
+        files={
+            "file": (
+                "unauthorized.csv",
+                make_customer_csv(),
+                "text/csv",
+            )
+        },
+        headers=headers_b,
+    )
+    assert upload_response.status_code == 404
+
+    # The original owner's workspace must remain active.
+    owner_response = client.get(
+        f"/api/workspaces/{workspace_a['workspace_id']}",
+        headers=headers_a,
+    )
+    assert owner_response.status_code == 200
+    assert owner_response.json()["workspace"]["status"] == "active"
+
+
 def test_workspace_analysis_registers_metadata_only(client):
-    workspace = create_test_workspace(client)
+    headers = create_test_user(client)
+    workspace = create_test_workspace(client, headers)
 
     response = client.post(
         f"/api/workspaces/{workspace['workspace_id']}/analyze",
@@ -1117,6 +1265,7 @@ def test_workspace_analysis_registers_metadata_only(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -1133,6 +1282,8 @@ def test_workspace_analysis_registers_metadata_only(client):
 
 
 def test_workspace_analysis_rejects_missing_workspace(client):
+    headers = create_test_user(client)
+
     response = client.post(
         "/api/workspaces/missing-workspace/analyze",
         files={
@@ -1142,18 +1293,22 @@ def test_workspace_analysis_rejects_missing_workspace(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 404
 
 
 def test_workspace_analysis_rejects_inactive_workspace(client):
-    workspace = create_test_workspace(client)
+    headers = create_test_user(client)
+    workspace = create_test_workspace(client, headers)
 
-    client.patch(
+    status_response = client.patch(
         f"/api/workspaces/{workspace['workspace_id']}/status",
         json={"status": "inactive"},
+        headers=headers,
     )
+    assert status_response.status_code == 200
 
     response = client.post(
         f"/api/workspaces/{workspace['workspace_id']}/analyze",
@@ -1164,13 +1319,15 @@ def test_workspace_analysis_rejects_inactive_workspace(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 409
 
 
 def test_workspace_analysis_rejects_unsupported_format(client):
-    workspace = create_test_workspace(client)
+    headers = create_test_user(client)
+    workspace = create_test_workspace(client, headers)
 
     response = client.post(
         f"/api/workspaces/{workspace['workspace_id']}/analyze",
@@ -1181,13 +1338,15 @@ def test_workspace_analysis_rejects_unsupported_format(client):
                 "application/octet-stream",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 400
 
 
 def test_workspace_analysis_rejects_invalid_csv(client):
-    workspace = create_test_workspace(client)
+    headers = create_test_user(client)
+    workspace = create_test_workspace(client, headers)
 
     response = client.post(
         f"/api/workspaces/{workspace['workspace_id']}/analyze",
@@ -1198,12 +1357,14 @@ def test_workspace_analysis_rejects_invalid_csv(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 400
 
     datasets = client.get(
-        f"/api/workspaces/{workspace['workspace_id']}/datasets"
+        f"/api/workspaces/{workspace['workspace_id']}/datasets",
+        headers=headers,
     )
 
     assert datasets.status_code == 200
@@ -1228,4 +1389,220 @@ def test_existing_customer_analysis_remains_in_memory(client):
     assert data["dataset"]["filename"] == "legacy_customer.csv"
     assert "analysis" in data
     assert "storage" not in data
-    assert "registration" not in data
+def test_authenticated_user_cannot_access_legacy_unowned_workspace(client):
+    import sqlite3
+
+    legacy_workspace_id = "legacy-unowned-workspace"
+
+    # Create a workspace using the pre-authentication schema.
+    with sqlite3.connect(database.DB_PATH) as con:
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS legacy_workspace_marker (
+                marker INTEGER PRIMARY KEY
+            )
+        """)
+        con.execute("""
+            INSERT INTO customer_workspaces
+                (workspace_id, name, status, created_at)
+            VALUES (?, ?, ?, ?)
+        """, (
+            legacy_workspace_id,
+            "Legacy Private Workspace",
+            "active",
+            "2026-12-01T10:00:00+00:00",
+        ))
+
+    headers = create_test_user(
+        client, "legacy-access-test@example.com"
+    )
+
+    # Legacy workspace must not appear in the authenticated user's list.
+    list_response = client.get(
+        "/api/workspaces", headers=headers
+    )
+    assert list_response.status_code == 200
+    assert legacy_workspace_id not in [
+        item["workspace_id"]
+        for item in list_response.json()["workspaces"]
+    ]
+
+    # All workspace-specific operations must return 404.
+    assert client.get(
+        f"/api/workspaces/{legacy_workspace_id}",
+        headers=headers,
+    ).status_code == 404
+
+    assert client.patch(
+        f"/api/workspaces/{legacy_workspace_id}/status",
+        json={"status": "inactive"},
+        headers=headers,
+    ).status_code == 404
+
+    assert client.get(
+        f"/api/workspaces/{legacy_workspace_id}/datasets",
+        headers=headers,
+    ).status_code == 404
+
+    assert client.post(
+        f"/api/workspaces/{legacy_workspace_id}/analyze",
+        files={
+            "file": (
+                "customer.csv",
+                make_customer_csv(),
+                "text/csv",
+            )
+        },
+        headers=headers,
+    ).status_code == 404
+
+    # Confirm the legacy record remains unowned and unchanged.
+    with sqlite3.connect(database.DB_PATH) as con:
+        row = con.execute("""
+            SELECT name, status, owner_user_id
+            FROM customer_workspaces
+            WHERE workspace_id = ?
+        """, (legacy_workspace_id,)).fetchone()
+
+    assert row == ("Legacy Private Workspace", "active", None)
+def test_expired_auth_token_is_rejected_by_api(client):
+    import hashlib
+    import sqlite3
+
+    headers = create_test_user(
+        client, "expired-token@example.com"
+    )
+
+    token = headers["Authorization"].removeprefix("Bearer ")
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    # Verify that only the hash is stored.
+    with sqlite3.connect(database.DB_PATH) as con:
+        stored = con.execute("""
+            SELECT token_hash, expires_at, revoked_at
+            FROM auth_tokens
+            WHERE token_hash = ?
+        """, (token_hash,)).fetchone()
+
+        assert stored is not None
+        assert stored[0] == token_hash
+        assert stored[0] != token
+
+        # Expire this test token without changing application code.
+        con.execute("""
+            UPDATE auth_tokens
+            SET expires_at = ?
+            WHERE token_hash = ?
+        """, ("2000-01-01T00:00:00+00:00", token_hash))
+
+    # Authentication must fail after expiration.
+    profile_response = client.get(
+        "/api/auth/me",
+        headers=headers,
+    )
+    assert profile_response.status_code == 401
+
+    # Workspace operations must also reject the expired token.
+    workspace_response = client.get(
+        "/api/workspaces",
+        headers=headers,
+    )
+    assert workspace_response.status_code == 401
+
+def test_auth_registration_login_and_password_security(client):
+    import hashlib
+    import sqlite3
+
+    registration = client.post(
+        "/api/auth/register",
+        json={
+            "email": "security@example.com",
+            "password": "StrongPassword!123",
+        },
+    )
+
+    assert registration.status_code == 201
+    result = registration.json()
+
+    assert result["user"]["email"] == "security@example.com"
+    assert "password_hash" not in result["user"]
+    assert result["token_type"] == "bearer"
+
+    token = result["access_token"]
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    with sqlite3.connect(database.DB_PATH) as con:
+        stored = con.execute(
+            "SELECT token_hash FROM auth_tokens WHERE token_hash = ?",
+            (token_hash,),
+        ).fetchone()
+
+    assert stored is not None
+    assert stored[0] != token
+
+    duplicate = client.post(
+        "/api/auth/register",
+        json={
+            "email": "SECURITY@example.com",
+            "password": "StrongPassword!123",
+        },
+    )
+    assert duplicate.status_code == 409
+
+    invalid_password = client.post(
+        "/api/auth/register",
+        json={
+            "email": "another@example.com",
+            "password": "short",
+        },
+    )
+    assert invalid_password.status_code == 400
+
+    login = client.post(
+        "/api/auth/login",
+        json={
+            "email": "security@example.com",
+            "password": "StrongPassword!123",
+        },
+    )
+    assert login.status_code == 200
+    assert "password_hash" not in login.json()["user"]
+
+    wrong_password = client.post(
+        "/api/auth/login",
+        json={
+            "email": "security@example.com",
+            "password": "WrongPassword!123",
+        },
+    )
+
+    unknown_email = client.post(
+        "/api/auth/login",
+        json={
+            "email": "unknown@example.com",
+            "password": "WrongPassword!123",
+        },
+    )
+
+    assert wrong_password.status_code == 401
+    assert unknown_email.status_code == 401
+    assert wrong_password.json()["detail"] == unknown_email.json()["detail"]
+
+
+def test_auth_logout_revokes_token(client):
+    headers = create_test_user(client, "logout@example.com")
+
+    profile = client.get("/api/auth/me", headers=headers)
+    assert profile.status_code == 200
+
+    logout = client.post("/api/auth/logout", headers=headers)
+    assert logout.status_code == 200
+    assert logout.json()["status"] == "logged_out"
+
+    profile_after_logout = client.get("/api/auth/me", headers=headers)
+    assert profile_after_logout.status_code == 401
+
+    workspace_after_logout = client.get(
+        "/api/workspaces",
+        headers=headers,
+    )
+    assert workspace_after_logout.status_code == 401

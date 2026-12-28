@@ -12,7 +12,14 @@ from pathlib import Path
 
 import pandas as pd
 
-from fastapi import FastAPI, HTTPException, UploadFile, File
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    UploadFile,
+    File,
+    Depends,
+)
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -29,6 +36,12 @@ from backend.database import (
     set_workspace_status,
     register_customer_dataset,
     list_customer_datasets,
+    create_customer_user,
+    get_customer_user_by_email,
+    verify_customer_password,
+    create_auth_token,
+    get_user_by_auth_token,
+    revoke_auth_token,
 )
 
 from backend.simulator import VirtualSmartMeter, VALID_SCENARIOS
@@ -818,6 +831,122 @@ async def analyze_customer_upload(
 # WORKSPACE API ? PHASE 11
 # ---------------------------------------------------------
 
+# ---------------------------------------------------------------------
+# Customer authentication
+# ---------------------------------------------------------------------
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+class CustomerRegisterRequest(BaseModel):
+    email: str
+    password: str
+
+
+class CustomerLoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+def get_current_customer(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+):
+    """Resolve an authenticated customer from a valid bearer token."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    user = get_user_by_auth_token(credentials.credentials)
+
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired authentication token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return user
+
+
+@app.post("/api/auth/register", status_code=201)
+def api_register_customer(request: CustomerRegisterRequest):
+    try:
+        user = create_customer_user(
+            email=request.email,
+            password=request.password,
+        )
+        token = create_auth_token(user["user_id"])
+
+        return {
+            "status": "registered",
+            "user": user,
+            **token,
+        }
+
+    except ValueError as exc:
+        message = str(exc)
+        status_code = 409 if "already exists" in message else 400
+        raise HTTPException(
+            status_code=status_code,
+            detail=message,
+        ) from exc
+
+
+@app.post("/api/auth/login")
+def api_login_customer(request: CustomerLoginRequest):
+    user = get_customer_user_by_email(request.email)
+
+    if user is None or not verify_customer_password(
+        user["password_hash"],
+        request.password,
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid email or password.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    token = create_auth_token(user["user_id"])
+
+    return {
+        "status": "authenticated",
+        "user": {
+            "user_id": user["user_id"],
+            "email": user["email"],
+            "created_at": user["created_at"],
+        },
+        **token,
+    }
+
+
+@app.get("/api/auth/me")
+def api_get_current_customer(
+    current_user: dict = Depends(get_current_customer),
+):
+    return {"user": current_user}
+
+
+@app.post("/api/auth/logout")
+def api_logout_customer(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    current_user: dict = Depends(get_current_customer),
+):
+    # The dependency above validates this token before revocation.
+    revoked = revoke_auth_token(credentials.credentials)
+
+    if not revoked:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication token is no longer valid.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return {"status": "logged_out"}
+
+
 class WorkspaceCreateRequest(BaseModel):
     name: str
 
@@ -827,26 +956,40 @@ class WorkspaceStatusRequest(BaseModel):
 
 
 @app.post("/api/workspaces", status_code=201)
-def api_create_workspace(request: WorkspaceCreateRequest):
+def api_create_workspace(
+    request: WorkspaceCreateRequest,
+    current_user: dict = Depends(get_current_customer),
+):
     try:
         return {
             "status": "created",
-            "workspace": create_workspace(request.name),
+            "workspace": create_workspace(
+                request.name,
+                current_user["user_id"],
+            ),
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/workspaces")
-def api_list_workspaces():
+def api_list_workspaces(
+    current_user: dict = Depends(get_current_customer),
+):
     return {
-        "workspaces": list_workspaces(),
+        "workspaces": list_workspaces(current_user["user_id"]),
     }
 
 
 @app.get("/api/workspaces/{workspace_id}")
-def api_get_workspace(workspace_id: str):
-    workspace = get_workspace(workspace_id)
+def api_get_workspace(
+    workspace_id: str,
+    current_user: dict = Depends(get_current_customer),
+):
+    workspace = get_workspace(
+        workspace_id,
+        current_user["user_id"],
+    )
 
     if workspace is None:
         raise HTTPException(
@@ -861,11 +1004,13 @@ def api_get_workspace(workspace_id: str):
 def api_update_workspace_status(
     workspace_id: str,
     request: WorkspaceStatusRequest,
+    current_user: dict = Depends(get_current_customer),
 ):
     try:
         updated = set_workspace_status(
             workspace_id,
             request.status,
+            current_user["user_id"],
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -878,16 +1023,28 @@ def api_update_workspace_status(
 
     return {
         "status": "updated",
-        "workspace": get_workspace(workspace_id),
+        "workspace": get_workspace(
+            workspace_id,
+            current_user["user_id"],
+        ),
     }
 
 
 @app.get("/api/workspaces/{workspace_id}/datasets")
-def api_list_workspace_datasets(workspace_id: str):
+def api_list_workspace_datasets(
+    workspace_id: str,
+    current_user: dict = Depends(get_current_customer),
+):
     try:
-        datasets = list_customer_datasets(workspace_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        datasets = list_customer_datasets(
+            workspace_id,
+            current_user["user_id"],
+        )
+    except ValueError:
+        raise HTTPException(
+            status_code=404,
+            detail="Workspace does not exist.",
+        )
 
     return {
         "workspace_id": workspace_id,
@@ -901,9 +1058,13 @@ async def api_analyze_workspace_upload(
     workspace_id: str,
     file: UploadFile = File(...),
     horizon_profile: str = "short",
+    current_user: dict = Depends(get_current_customer),
 ):
     try:
-        workspace = get_workspace(workspace_id)
+        workspace = get_workspace(
+            workspace_id,
+            current_user["user_id"],
+        )
 
         if workspace is None:
             raise HTTPException(
@@ -957,6 +1118,7 @@ async def api_analyze_workspace_upload(
             row_count=len(dataset.dataframe),
             column_count=len(dataset.dataframe.columns),
             file_size_bytes=len(content),
+            owner_user_id=current_user["user_id"],
         )
 
         return {
