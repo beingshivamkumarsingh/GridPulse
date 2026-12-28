@@ -1,5 +1,4 @@
-﻿
-import numpy as np
+﻿import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
@@ -196,6 +195,7 @@ def test_customer_forecasting_preserves_model_safety(client):
     assert forecasting["models_modified"] is False
     assert forecasting["automatic_retraining"] is False
 
+
 def make_transformer_csv():
     """Create telemetry for two independent transformers."""
 
@@ -355,6 +355,7 @@ def test_health_endpoint_advertises_transformer_analytics(client):
 
     assert capabilities["transformer_health_analytics"] is True
 
+
 # ---------------------------------------------------------
 # CUSTOMER LOAD FORECASTING API TESTS
 # ---------------------------------------------------------
@@ -494,6 +495,188 @@ def test_customer_load_forecasting_advertised_by_health(client):
         "medium",
         "long",
     ]
+
+
+# ---------------------------------------------------------
+# UNIFIED CUSTOMER GRID INTELLIGENCE API TESTS
+# ---------------------------------------------------------
+
+def make_unified_customer_csv(rows=120):
+    """Create a customer dataset with multiple grid measurements."""
+
+    dataframe = pd.DataFrame({
+        "timestamp": pd.date_range(
+            "2026-01-01",
+            periods=rows,
+            freq="min",
+        ),
+        "frequency_hz": 50.0 + np.sin(
+            np.arange(rows) / 10
+        ) * 0.02,
+        "load_kw": 100.0 + np.arange(rows) * 0.2,
+        "solar_kw": 20.0 + np.arange(rows) * 0.1,
+        "wind_kw": 40.0 + np.arange(rows) * 0.05,
+        "transformer_id": ["T1"] * rows,
+        "oil_temperature_c": 55.0 + np.arange(rows) * 0.01,
+        "winding_temperature_c": 65.0 + np.arange(rows) * 0.01,
+        "ambient_temperature_c": 25.0 + np.arange(rows) * 0.005,
+    })
+
+    return dataframe.to_csv(index=False).encode("utf-8")
+
+
+def test_unified_customer_analysis_endpoint(client):
+    response = client.post(
+        "/api/customer/analyze",
+        files={
+            "file": (
+                "unified_customer.csv",
+                make_unified_customer_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["status"] == "completed"
+    assert "dataset" in data
+    assert "analysis" in data
+
+    analysis = data["analysis"]
+
+    expected_modules = {
+        "data_quality",
+        "anomaly_detection",
+        "forecasting_eligibility",
+        "load_forecasting",
+        "renewable_forecasting",
+        "transformer_analysis",
+    }
+
+    assert set(analysis["modules"]) == expected_modules
+
+    for module in analysis["modules"].values():
+        assert module["status"] in {
+            "completed",
+            "eligible",
+            "skipped",
+            "insufficient_data",
+            "invalid_data",
+            "invalid_timestamps",
+            "duplicate_timestamps",
+            "error",
+        }
+
+
+def test_unified_customer_analysis_skips_unavailable_modules(client):
+    response = client.post(
+        "/api/customer/analyze",
+        files={
+            "file": (
+                "load_only.csv",
+                make_customer_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    analysis = response.json()["analysis"]
+    modules = analysis["modules"]
+
+    assert modules["load_forecasting"]["status"] in {
+        "completed",
+        "insufficient_data",
+    }
+
+    assert modules["renewable_forecasting"]["status"] == "skipped"
+    assert modules["transformer_analysis"]["status"] == "skipped"
+
+    assert "solar_kw" in modules["renewable_forecasting"]["reason"] or (
+        "Neither solar_kw" in modules["renewable_forecasting"]["reason"]
+    )
+
+
+def test_unified_customer_analysis_invalid_horizon_is_isolated(client):
+    response = client.post(
+        "/api/customer/analyze?horizon_profile=weekly",
+        files={
+            "file": (
+                "customer_grid.csv",
+                make_customer_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+    modules = data["analysis"]["modules"]
+
+    assert modules["load_forecasting"]["status"] == "error"
+
+    assert modules["data_quality"]["status"] == "completed"
+    assert modules["anomaly_detection"]["status"] == "completed"
+
+    assert data["analysis"]["processing"]["models_modified"] is False
+    assert data["analysis"]["processing"]["automatic_retraining"] is False
+
+
+def test_unified_customer_analysis_preserves_processing_safety(client):
+    response = client.post(
+        "/api/customer/analyze",
+        files={
+            "file": (
+                "unified_customer.csv",
+                make_unified_customer_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    processing = response.json()["analysis"]["processing"]
+
+    assert processing["storage"] == "in_memory"
+    assert processing["permanently_saved"] is False
+    assert processing["neso_data_modified"] is False
+    assert processing["simulator_data_modified"] is False
+    assert processing["models_modified"] is False
+    assert processing["automatic_retraining"] is False
+
+
+def test_unified_customer_analysis_rejects_unsupported_file(client):
+    response = client.post(
+        "/api/customer/analyze",
+        files={
+            "file": (
+                "customer_data.exe",
+                b"not a supported dataset",
+                "application/octet-stream",
+            )
+        },
+    )
+
+    assert response.status_code == 400
+
+
+def test_health_endpoint_advertises_unified_analysis(client):
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+
+    capabilities = response.json()["customer_ingestion"]
+
+    assert capabilities["unified_customer_analysis"] is True
+    assert capabilities["unified_analysis_endpoint"] == (
+        "/api/customer/analyze"
+    )
 
 
 # ---------------------------------------------------------

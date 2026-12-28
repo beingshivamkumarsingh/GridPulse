@@ -50,6 +50,8 @@ from backend.forecasting.load import forecast_customer_load
 
 from backend.forecasting.renewable import forecast_customer_renewables
 
+from backend.customer_analysis import analyze_customer_dataset
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -96,7 +98,8 @@ app = FastAPI(
         "customer dataset ingestion, data quality diagnostics, "
         "electrical anomaly screening, transformer health "
         "analytics, dedicated customer load forecasting, "
-        "and renewable energy forecasting."
+        "renewable energy forecasting, and unified customer "
+        "grid intelligence."
     ),
     lifespan=lifespan,
 )
@@ -153,6 +156,8 @@ def health():
                 "medium",
                 "long",
             ],
+            "unified_customer_analysis": True,
+            "unified_analysis_endpoint": "/api/customer/analyze",
         },
     }
 
@@ -701,6 +706,98 @@ async def analyze_customer_transformer_health(
             detail=(
                 "An unexpected error occurred during "
                 "transformer health analysis."
+            ),
+        ) from exc
+
+    finally:
+        await file.close()
+
+
+# ---------------------------------------------------------
+# UNIFIED CUSTOMER GRID INTELLIGENCE
+# ---------------------------------------------------------
+
+@app.post("/api/customer/analyze")
+async def analyze_customer_upload(
+    file: UploadFile = File(...),
+    horizon_profile: str = "short",
+):
+    """
+    Run all compatible customer-specific GridPulse analyses.
+
+    Includes:
+    - Data quality diagnostics.
+    - Electrical anomaly screening.
+    - General forecasting eligibility.
+    - Dedicated load forecasting when load_kw is available.
+    - Renewable forecasting when solar_kw or wind_kw is available.
+    - Transformer analytics when transformer-specific telemetry
+      and transformer_id are available.
+
+    Processing is in memory only.
+
+    This endpoint does not:
+    - Save customer files permanently.
+    - Modify NESO datasets.
+    - Modify simulator datasets.
+    - Modify existing trained models.
+    - Trigger automatic model retraining.
+    """
+
+    if not file.filename:
+        raise HTTPException(
+            status_code=400,
+            detail="A filename is required.",
+        )
+
+    try:
+        content = await file.read(MAX_UPLOAD_BYTES + 1)
+
+        if len(content) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="Uploaded file exceeds the maximum allowed size.",
+            )
+
+        dataset = parse_uploaded_file(
+            filename=file.filename,
+            content=content,
+        )
+
+        analysis = analyze_customer_dataset(
+            dataframe=dataset.dataframe,
+            detected_fields=dataset.detected_fields,
+            horizon_profile=horizon_profile,
+        )
+
+        return {
+            "status": analysis["status"],
+            "message": analysis["message"],
+            "dataset": dataset.metadata,
+            "analysis": analysis,
+        }
+
+    except IngestionError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "An unexpected error occurred during "
+                "unified customer analysis."
             ),
         ) from exc
 
