@@ -190,3 +190,48 @@ def test_customer_upload_does_not_modify_neso_or_models():
 
     # The parser is intentionally an in-memory operation.
     # It has no database or model-training side effects.
+def test_detect_transformer_specific_fields():
+    content = (
+        b"timestamp,transformer_id,rated_capacity_kva,"
+        b"oil_temperature_c,winding_temperature_c,"
+        b"ambient_temperature_c,tap_position\n"
+        b"2026-01-01,T1,500,65,78,30,3\n"
+    )
+
+    result = parse_uploaded_file("transformer.csv", content)
+
+    assert result.detected_fields["transformer_id"] == "transformer_id"
+    assert result.detected_fields["rated_capacity_kva"] == "rated_capacity_kva"
+    assert result.detected_fields["oil_temperature_c"] == "oil_temperature_c"
+    assert result.detected_fields["winding_temperature_c"] == "winding_temperature_c"
+    assert result.detected_fields["ambient_temperature_c"] == "ambient_temperature_c"
+    assert result.detected_fields["tap_position"] == "tap_position"
+
+
+def test_detect_transformer_column_aliases():
+    content = (
+        b"time,asset_id,transformer_rating_kva,"
+        b"oil_temp,winding_temp,ambient_temp,tap_changer_position\n"
+        b"2026-01-01,T1,500,65,78,30,3\n"
+    )
+
+    result = parse_uploaded_file("transformer.csv", content)
+
+    assert result.detected_fields["transformer_id"] == "asset_id"
+    assert result.detected_fields["rated_capacity_kva"] == "transformer_rating_kva"
+    assert result.detected_fields["oil_temperature_c"] == "oil_temp"
+    assert result.detected_fields["winding_temperature_c"] == "winding_temp"
+    assert result.detected_fields["ambient_temperature_c"] == "ambient_temp"
+    assert result.detected_fields["tap_position"] == "tap_changer_position"
+
+
+def test_generic_temperature_remains_supported():
+    content = (
+        b"timestamp,temperature_c\n"
+        b"2026-01-01,65\n"
+    )
+
+    result = parse_uploaded_file("customer.csv", content)
+
+    assert result.detected_fields["temperature_c"] == "temperature_c"
+    assert result.dataset_type == "equipment_health"

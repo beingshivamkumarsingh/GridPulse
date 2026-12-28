@@ -195,3 +195,162 @@ def test_customer_forecasting_preserves_model_safety(client):
 
     assert forecasting["models_modified"] is False
     assert forecasting["automatic_retraining"] is False
+
+def make_transformer_csv():
+    """Create telemetry for two independent transformers."""
+
+    dataframe = pd.DataFrame({
+        "transformer_id": [
+            "T1", "T1", "T1",
+            "T2", "T2", "T2",
+        ],
+        "rated_capacity_kva": [
+            500, 500, 500,
+            1000, 1000, 1000,
+        ],
+        "oil_temperature_c": [
+            55, 57, 59,
+            60, 62, 64,
+        ],
+        "winding_temperature_c": [
+            65, 67, 69,
+            70, 72, 74,
+        ],
+        "ambient_temperature_c": [
+            25, 26, 27,
+            28, 29, 30,
+        ],
+        "tap_position": [
+            2, 2, 3,
+            4, 5, 5,
+        ],
+    })
+
+    return dataframe.to_csv(index=False).encode("utf-8")
+
+
+def test_customer_transformer_health_endpoint(client):
+    response = client.post(
+        "/api/customer/transformer-health",
+        files={
+            "file": (
+                "transformer_telemetry.csv",
+                make_transformer_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["status"] == "completed"
+    assert data["transformer_health"]["status"] == "completed"
+
+    health = data["transformer_health"]
+
+    assert health["transformer_count"] == 2
+
+    transformers = health["transformers"]
+
+    assert len(transformers) == 2
+    assert transformers[0]["transformer_id"] == "T1"
+    assert transformers[1]["transformer_id"] == "T2"
+
+    assert transformers[0]["measurements"]["oil_temperature_c"]["mean"] == 57.0
+    assert transformers[1]["measurements"]["oil_temperature_c"]["mean"] == 62.0
+
+
+def test_customer_transformer_health_preserves_model_safety(client):
+    response = client.post(
+        "/api/customer/transformer-health",
+        files={
+            "file": (
+                "transformer_telemetry.csv",
+                make_transformer_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+    processing = data["processing"]
+    health = data["transformer_health"]
+
+    assert processing["storage"] == "in_memory"
+    assert processing["permanently_saved"] is False
+    assert processing["neso_data_modified"] is False
+    assert processing["models_modified"] is False
+    assert processing["automatic_retraining"] is False
+
+    assert health["models_modified"] is False
+    assert health["automatic_retraining"] is False
+    assert health["health_index_provided"] is False
+
+
+def test_customer_transformer_health_rejects_generic_temperature(client):
+    dataframe = pd.DataFrame({
+        "transformer_id": ["T1", "T1", "T1"],
+        "temperature_c": [55, 56, 57],
+    })
+
+    response = client.post(
+        "/api/customer/transformer-health",
+        files={
+            "file": (
+                "generic_temperature.csv",
+                dataframe.to_csv(index=False).encode("utf-8"),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["status"] == "insufficient_data"
+    assert data["transformer_health"]["transformer_count"] == 0
+    assert "Generic temperature" in (
+        data["transformer_health"]["message"]
+    )
+
+
+def test_customer_transformer_health_handles_missing_ids(client):
+    dataframe = pd.DataFrame({
+        "transformer_id": [None, None, None],
+        "oil_temperature_c": [55, 56, 57],
+        "ambient_temperature_c": [25, 26, 27],
+    })
+
+    response = client.post(
+        "/api/customer/transformer-health",
+        files={
+            "file": (
+                "missing_transformer_ids.csv",
+                dataframe.to_csv(index=False).encode("utf-8"),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["status"] == "insufficient_data"
+    assert data["transformer_health"]["transformer_count"] == 0
+    assert data["transformer_health"]["unassigned_row_count"] == 3
+
+
+def test_health_endpoint_advertises_transformer_analytics(client):
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+
+    capabilities = response.json()["customer_ingestion"]
+
+    assert capabilities["transformer_health_analytics"] is True

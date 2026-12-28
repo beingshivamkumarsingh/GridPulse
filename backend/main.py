@@ -40,6 +40,12 @@ from backend.diagnostics.anomaly import (
     detect_customer_anomalies,
 )
 
+from backend.diagnostics.transformer import (
+    analyze_transformer_health,
+)
+
+from backend.forecasting.engine import forecast_customer_dataset
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -84,7 +90,8 @@ app = FastAPI(
     description=(
         "Predictive grid intelligence platform with "
         "customer dataset ingestion, data quality diagnostics, "
-        "and electrical anomaly screening."
+        "electrical anomaly screening, and transformer "
+        "health analytics."
     ),
     lifespan=lifespan,
 )
@@ -124,6 +131,7 @@ def health():
             "persistent_upload_storage": False,
             "data_quality_diagnostics": True,
             "anomaly_detection": True,
+            "transformer_health_analytics": True,
         },
     }
 
@@ -276,10 +284,8 @@ async def upload_customer_dataset(
         )
 
     try:
-        # Read at most 20 MB + 1 byte to enforce the limit.
         content = await file.read(MAX_UPLOAD_BYTES + 1)
 
-        # Parse and validate the uploaded dataset.
         dataset = parse_uploaded_file(
             filename=file.filename,
             content=content,
@@ -287,7 +293,6 @@ async def upload_customer_dataset(
 
         dataframe = dataset.dataframe
 
-        # Generate a maximum 10-row preview.
         preview_json = dataframe.head(10).to_json(
             orient="records",
             date_format="iso",
@@ -295,7 +300,6 @@ async def upload_customer_dataset(
 
         preview = json.loads(preview_json)
 
-        # Select numeric columns for descriptive statistics.
         numeric_dataframe = dataframe.select_dtypes(
             include="number",
         )
@@ -311,14 +315,11 @@ async def upload_customer_dataset(
         else:
             numeric_summary = {}
 
-        # Run customer dataset quality diagnostics.
         data_quality = assess_data_quality(
             dataframe,
             detected_fields=dataset.detected_fields,
         )
 
-        # Run customer-specific electrical anomaly screening.
-        # This uses no pre-trained simulator or NESO model.
         anomaly_detection = detect_customer_anomalies(
             dataframe,
             detected_fields=dataset.detected_fields,
@@ -329,9 +330,7 @@ async def upload_customer_dataset(
             "message": (
                 "Customer dataset uploaded and analyzed successfully."
             ),
-
             "dataset": dataset.metadata,
-
             "analysis": {
                 "dataset_type": dataset.dataset_type,
                 "detected_fields": dataset.detected_fields,
@@ -340,13 +339,9 @@ async def upload_customer_dataset(
                 ),
                 "numeric_summary": numeric_summary,
             },
-
             "data_quality": data_quality,
-
             "anomaly_detection": anomaly_detection,
-
             "preview": preview,
-
             "processing": {
                 "storage": "in_memory",
                 "permanently_saved": False,
@@ -373,8 +368,6 @@ async def upload_customer_dataset(
 
     finally:
         await file.close()
-
-from backend.forecasting.engine import forecast_customer_dataset
 
 
 # ---------------------------------------------------------
@@ -441,6 +434,86 @@ async def forecast_customer_upload(
             detail=(
                 "An unexpected error occurred during "
                 "customer forecasting."
+            ),
+        ) from exc
+
+    finally:
+        await file.close()
+
+
+# ---------------------------------------------------------
+# CUSTOMER-SPECIFIC TRANSFORMER HEALTH ANALYTICS
+# ---------------------------------------------------------
+
+@app.post("/api/customer/transformer-health")
+async def analyze_customer_transformer_health(
+    file: UploadFile = File(...),
+):
+    """
+    Analyze customer-specific transformer telemetry.
+
+    Processing is in memory only.
+
+    This endpoint does not:
+    - Save customer files permanently.
+    - Modify NESO datasets.
+    - Modify existing trained models.
+    - Trigger automatic model retraining.
+    - Calculate a certified transformer health index.
+    """
+
+    if not file.filename:
+        raise HTTPException(
+            status_code=400,
+            detail="A filename is required.",
+        )
+
+    try:
+        content = await file.read(MAX_UPLOAD_BYTES + 1)
+
+        dataset = parse_uploaded_file(
+            filename=file.filename,
+            content=content,
+        )
+
+        transformer_health = analyze_transformer_health(
+            dataframe=dataset.dataframe,
+            detected_fields=dataset.detected_fields,
+        )
+
+        return {
+            "status": transformer_health["status"],
+            "message": (
+                "Customer transformer telemetry analyzed successfully."
+                if transformer_health["status"] == "completed"
+                else (
+                    "Insufficient transformer-specific measurements "
+                    "for transformer health analytics."
+                )
+            ),
+            "dataset": dataset.metadata,
+            "transformer_health": transformer_health,
+            "processing": {
+                "storage": "in_memory",
+                "permanently_saved": False,
+                "neso_data_modified": False,
+                "models_modified": False,
+                "automatic_retraining": False,
+            },
+        }
+
+    except IngestionError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "An unexpected error occurred during "
+                "transformer health analysis."
             ),
         ) from exc
 

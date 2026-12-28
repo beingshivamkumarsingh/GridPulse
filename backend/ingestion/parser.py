@@ -24,6 +24,15 @@ FIELD_ALIASES = {
         "timestamp", "time", "datetime", "date_time", "date",
         "time_stamp", "recorded_at", "reading_time",
     },
+    "transformer_id": {
+        "transformer_id", "transformer", "asset_id",
+        "equipment_id", "transformer_name",
+    },
+    "rated_capacity_kva": {
+        "rated_capacity_kva", "transformer_rating_kva",
+        "transformer_capacity_kva", "rated_kva",
+        "capacity_kva", "nameplate_capacity_kva",
+    },
     "frequency_hz": {
         "frequency", "frequency_hz", "freq", "freq_hz",
         "grid_frequency", "system_frequency",
@@ -56,10 +65,29 @@ FIELD_ALIASES = {
         "reactive_power", "reactive_power_kvar", "kvar",
         "reactive_kvar",
     },
+    "oil_temperature_c": {
+        "oil_temperature_c", "oil_temperature",
+        "oil_temp", "top_oil_temperature",
+        "top_oil_temp",
+    },
+    "winding_temperature_c": {
+        "winding_temperature_c", "winding_temperature",
+        "winding_temp", "hotspot_temperature",
+        "hot_spot_temperature", "winding_hotspot_temperature",
+    },
+    "ambient_temperature_c": {
+        "ambient_temperature_c", "ambient_temperature",
+        "ambient_temp", "surrounding_temperature",
+        "surrounding_temp",
+    },
     "temperature_c": {
         "temperature", "temperature_c", "temp", "temp_c",
-        "transformer_temperature", "winding_temperature",
-        "oil_temperature",
+        "transformer_temperature",
+    },
+    "tap_position": {
+        "tap_position", "tap_changer_position",
+        "tap_number", "tap_setting",
+        "on_load_tap_changer_position",
     },
     "thd_percent": {
         "thd", "thd_percent", "total_harmonic_distortion",
@@ -255,13 +283,28 @@ def _classify_dataset(detected_fields: dict[str, str]) -> str:
     if "outage" in fields or "fault_label" in fields:
         return "operational_events_or_labeled_telemetry"
 
+    if {
+        "transformer_id",
+        "rated_capacity_kva",
+        "oil_temperature_c",
+        "winding_temperature_c",
+        "ambient_temperature_c",
+        "tap_position",
+    } & fields:
+        return "transformer_telemetry"
+
     if {"frequency_hz", "voltage_v", "load_kw"} & fields:
         return "electrical_telemetry"
 
     if {"solar_kw", "wind_kw"} & fields:
         return "renewable_generation"
 
-    if "temperature_c" in fields:
+    if {
+        "temperature_c",
+        "oil_temperature_c",
+        "winding_temperature_c",
+        "ambient_temperature_c",
+    } & fields:
         return "equipment_health"
 
     return "general_tabular_data"
