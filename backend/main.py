@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 import sys
 
@@ -22,6 +23,12 @@ from backend.database import (
     log_breaker_event,
     recent_events,
     counts,
+    create_workspace,
+    get_workspace,
+    list_workspaces,
+    set_workspace_status,
+    register_customer_dataset,
+    list_customer_datasets,
 )
 
 from backend.simulator import VirtualSmartMeter, VALID_SCENARIOS
@@ -52,6 +59,8 @@ from backend.forecasting.renewable import forecast_customer_renewables
 
 from backend.customer_analysis import analyze_customer_dataset
 
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -799,6 +808,186 @@ async def analyze_customer_upload(
                 "An unexpected error occurred during "
                 "unified customer analysis."
             ),
+        ) from exc
+
+    finally:
+        await file.close()
+
+
+# ---------------------------------------------------------
+# WORKSPACE API ? PHASE 11
+# ---------------------------------------------------------
+
+class WorkspaceCreateRequest(BaseModel):
+    name: str
+
+
+class WorkspaceStatusRequest(BaseModel):
+    status: str
+
+
+@app.post("/api/workspaces", status_code=201)
+def api_create_workspace(request: WorkspaceCreateRequest):
+    try:
+        return {
+            "status": "created",
+            "workspace": create_workspace(request.name),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/workspaces")
+def api_list_workspaces():
+    return {
+        "workspaces": list_workspaces(),
+    }
+
+
+@app.get("/api/workspaces/{workspace_id}")
+def api_get_workspace(workspace_id: str):
+    workspace = get_workspace(workspace_id)
+
+    if workspace is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Workspace does not exist.",
+        )
+
+    return {"workspace": workspace}
+
+
+@app.patch("/api/workspaces/{workspace_id}/status")
+def api_update_workspace_status(
+    workspace_id: str,
+    request: WorkspaceStatusRequest,
+):
+    try:
+        updated = set_workspace_status(
+            workspace_id,
+            request.status,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not updated:
+        raise HTTPException(
+            status_code=404,
+            detail="Workspace does not exist.",
+        )
+
+    return {
+        "status": "updated",
+        "workspace": get_workspace(workspace_id),
+    }
+
+
+@app.get("/api/workspaces/{workspace_id}/datasets")
+def api_list_workspace_datasets(workspace_id: str):
+    try:
+        datasets = list_customer_datasets(workspace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    return {
+        "workspace_id": workspace_id,
+        "count": len(datasets),
+        "datasets": datasets,
+    }
+
+
+@app.post("/api/workspaces/{workspace_id}/analyze")
+async def api_analyze_workspace_upload(
+    workspace_id: str,
+    file: UploadFile = File(...),
+    horizon_profile: str = "short",
+):
+    try:
+        workspace = get_workspace(workspace_id)
+
+        if workspace is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Workspace does not exist.",
+            )
+
+        if workspace["status"] != "active":
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot upload datasets to an inactive workspace.",
+            )
+
+        if not file.filename:
+            raise HTTPException(
+                status_code=400,
+                detail="A filename is required.",
+            )
+
+        file_format = Path(file.filename).suffix.lower().lstrip(".")
+
+        if file_format not in {"csv", "xlsx", "json"}:
+            raise HTTPException(
+                status_code=400,
+                detail="Unsupported file format. Use CSV, XLSX, or JSON.",
+            )
+
+        content = await file.read(MAX_UPLOAD_BYTES + 1)
+
+        if len(content) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="Uploaded file exceeds the maximum allowed size.",
+            )
+
+        dataset = parse_uploaded_file(
+            filename=file.filename,
+            content=content,
+        )
+
+        analysis = analyze_customer_dataset(
+            dataframe=dataset.dataframe,
+            detected_fields=dataset.detected_fields,
+            horizon_profile=horizon_profile,
+        )
+
+        registered_dataset = register_customer_dataset(
+            workspace_id=workspace_id,
+            filename=file.filename,
+            file_format=file_format,
+            row_count=len(dataset.dataframe),
+            column_count=len(dataset.dataframe.columns),
+            file_size_bytes=len(content),
+        )
+
+        return {
+            "status": analysis["status"],
+            "message": analysis["message"],
+            "workspace": {
+                "workspace_id": workspace_id,
+                "name": workspace["name"],
+            },
+            "dataset": dataset.metadata,
+            "registration": registered_dataset,
+            "analysis": analysis,
+            "storage": "metadata_only",
+            "file_contents_permanently_saved": False,
+            "model_retraining_triggered": False,
+        }
+
+    except IngestionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        logger.exception("Unexpected error during workspace analysis")
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred during workspace analysis.",
         ) from exc
 
     finally:

@@ -1,4 +1,4 @@
-﻿from backend import database
+from backend import database
 
 
 def sample_row():
@@ -93,3 +93,154 @@ def test_database_counts_after_multiple_inserts(monkeypatch, tmp_path):
 
     assert counts["telemetry_rows"] == 2
     assert counts["breaker_events"] == 1
+
+# ---------------------------------------------------------
+# CUSTOMER WORKSPACE TESTS
+# ---------------------------------------------------------
+
+def test_create_workspace(monkeypatch, tmp_path):
+    setup_test_database(monkeypatch, tmp_path)
+
+    workspace = database.create_workspace("Customer Alpha")
+
+    assert workspace["name"] == "Customer Alpha"
+    assert workspace["status"] == "active"
+    assert database.get_workspace(workspace["workspace_id"]) == workspace
+
+
+def test_create_workspace_rejects_invalid_names(monkeypatch, tmp_path):
+    setup_test_database(monkeypatch, tmp_path)
+
+    for name in ("", "   ", "x" * 101, None):
+        import pytest
+
+        with pytest.raises(ValueError):
+            database.create_workspace(name)
+
+
+def test_workspace_status_can_be_changed(monkeypatch, tmp_path):
+    setup_test_database(monkeypatch, tmp_path)
+
+    workspace = database.create_workspace("Customer Alpha")
+    workspace_id = workspace["workspace_id"]
+
+    assert database.set_workspace_status(workspace_id, "inactive")
+    assert database.get_workspace(workspace_id)["status"] == "inactive"
+
+    assert not database.set_workspace_status("missing-id", "active")
+
+
+def test_register_and_list_customer_datasets(monkeypatch, tmp_path):
+    setup_test_database(monkeypatch, tmp_path)
+
+    workspace = database.create_workspace("Customer Alpha")
+
+    dataset = database.register_customer_dataset(
+        workspace_id=workspace["workspace_id"],
+        filename="grid_data.csv",
+        file_format="csv",
+        row_count=120,
+        column_count=8,
+        file_size_bytes=4096,
+    )
+
+    datasets = database.list_customer_datasets(
+        workspace["workspace_id"]
+    )
+
+    assert len(datasets) == 1
+    assert datasets[0]["dataset_id"] == dataset["dataset_id"]
+    assert datasets[0]["row_count"] == 120
+    assert datasets[0]["file_format"] == "csv"
+
+
+def test_customer_datasets_are_workspace_isolated(monkeypatch, tmp_path):
+    setup_test_database(monkeypatch, tmp_path)
+
+    workspace_a = database.create_workspace("Customer A")
+    workspace_b = database.create_workspace("Customer B")
+
+    database.register_customer_dataset(
+        workspace_a["workspace_id"],
+        "a.csv", "csv", 10, 3, 100,
+    )
+
+    database.register_customer_dataset(
+        workspace_b["workspace_id"],
+        "b.csv", "csv", 20, 4, 200,
+    )
+
+    datasets_a = database.list_customer_datasets(
+        workspace_a["workspace_id"]
+    )
+    datasets_b = database.list_customer_datasets(
+        workspace_b["workspace_id"]
+    )
+
+    assert [item["filename"] for item in datasets_a] == ["a.csv"]
+    assert [item["filename"] for item in datasets_b] == ["b.csv"]
+
+
+def test_dataset_registration_rejects_missing_workspace(
+    monkeypatch, tmp_path
+):
+    setup_test_database(monkeypatch, tmp_path)
+
+    import pytest
+
+    with pytest.raises(ValueError, match="does not exist"):
+        database.register_customer_dataset(
+            "missing-workspace",
+            "data.csv", "csv", 10, 3, 100,
+        )
+
+
+def test_inactive_workspace_rejects_dataset_registration(
+    monkeypatch, tmp_path
+):
+    setup_test_database(monkeypatch, tmp_path)
+
+    workspace = database.create_workspace("Customer A")
+
+    database.set_workspace_status(
+        workspace["workspace_id"], "inactive"
+    )
+
+    import pytest
+
+    with pytest.raises(ValueError, match="inactive"):
+        database.register_customer_dataset(
+            workspace["workspace_id"],
+            "data.csv", "csv", 10, 3, 100,
+        )
+
+
+def test_dataset_registration_rejects_invalid_metadata(
+    monkeypatch, tmp_path
+):
+    setup_test_database(monkeypatch, tmp_path)
+
+    workspace = database.create_workspace("Customer A")
+
+    import pytest
+
+    with pytest.raises(ValueError):
+        database.register_customer_dataset(
+            workspace["workspace_id"],
+            "data.exe", "exe", 10, 3, 100,
+        )
+
+    with pytest.raises(ValueError):
+        database.register_customer_dataset(
+            workspace["workspace_id"],
+            "data.csv", "csv", -1, 3, 100,
+        )
+
+
+def test_listing_unknown_workspace_is_rejected(monkeypatch, tmp_path):
+    setup_test_database(monkeypatch, tmp_path)
+
+    import pytest
+
+    with pytest.raises(ValueError, match="does not exist"):
+        database.list_customer_datasets("missing-workspace")

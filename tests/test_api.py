@@ -1,13 +1,29 @@
-﻿import numpy as np
+﻿
+import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+from backend import database
 from backend.main import app
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch, tmp_path):
+    """
+    Give every API test an isolated temporary SQLite database.
+
+    This prevents test-created workspaces and dataset metadata
+    from polluting the actual GridPulse development database.
+    """
+    test_db_path = tmp_path / "gridpulse_api_test.db"
+
+    monkeypatch.setattr(
+        database,
+        "DB_PATH",
+        test_db_path,
+    )
+
     with TestClient(app) as test_client:
         yield test_client
 
@@ -928,3 +944,288 @@ def test_customer_renewable_forecasting_advertised_by_health(client):
         "medium",
         "long",
     ]
+
+
+# ---------------------------------------------------------
+# CUSTOMER WORKSPACE API TESTS - PHASE 11
+# ---------------------------------------------------------
+
+def create_test_workspace(client, name="Test Customer"):
+    response = client.post(
+        "/api/workspaces",
+        json={"name": name},
+    )
+    assert response.status_code == 201
+    return response.json()["workspace"]
+
+
+def test_create_workspace_api(client):
+    response = client.post(
+        "/api/workspaces",
+        json={"name": "Customer Alpha"},
+    )
+
+    assert response.status_code == 201
+    data = response.json()
+
+    assert data["status"] == "created"
+    assert data["workspace"]["name"] == "Customer Alpha"
+    assert data["workspace"]["status"] == "active"
+
+
+def test_create_workspace_rejects_invalid_name_api(client):
+    response = client.post(
+        "/api/workspaces",
+        json={"name": "   "},
+    )
+
+    assert response.status_code == 400
+
+
+def test_list_workspaces_api(client):
+    workspace = create_test_workspace(client, "Customer List Test")
+
+    response = client.get("/api/workspaces")
+
+    assert response.status_code == 200
+    workspace_ids = [
+        item["workspace_id"]
+        for item in response.json()["workspaces"]
+    ]
+    assert workspace["workspace_id"] in workspace_ids
+
+
+def test_get_workspace_api(client):
+    workspace = create_test_workspace(client)
+
+    response = client.get(
+        f"/api/workspaces/{workspace['workspace_id']}"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["workspace"]["workspace_id"] == (
+        workspace["workspace_id"]
+    )
+
+
+def test_get_missing_workspace_returns_404(client):
+    response = client.get("/api/workspaces/missing-workspace")
+
+    assert response.status_code == 404
+
+
+def test_update_workspace_status_api(client):
+    workspace = create_test_workspace(client)
+    workspace_id = workspace["workspace_id"]
+
+    response = client.patch(
+        f"/api/workspaces/{workspace_id}/status",
+        json={"status": "inactive"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["workspace"]["status"] == "inactive"
+
+
+def test_update_workspace_rejects_invalid_status(client):
+    workspace = create_test_workspace(client)
+
+    response = client.patch(
+        f"/api/workspaces/{workspace['workspace_id']}/status",
+        json={"status": "deleted"},
+    )
+
+    assert response.status_code == 400
+
+
+def test_update_missing_workspace_returns_404(client):
+    response = client.patch(
+        "/api/workspaces/missing-workspace/status",
+        json={"status": "inactive"},
+    )
+
+    assert response.status_code == 404
+
+
+def test_workspace_dataset_listing_api(client):
+    workspace = create_test_workspace(client)
+    workspace_id = workspace["workspace_id"]
+
+    upload = client.post(
+        f"/api/workspaces/{workspace_id}/analyze",
+        files={
+            "file": (
+                "customer.csv",
+                make_customer_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert upload.status_code == 200
+
+    response = client.get(
+        f"/api/workspaces/{workspace_id}/datasets"
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+
+    assert data["count"] == 1
+    assert data["datasets"][0]["filename"] == "customer.csv"
+
+
+def test_workspace_dataset_listing_isolated(client):
+    workspace_a = create_test_workspace(client, "Customer A")
+    workspace_b = create_test_workspace(client, "Customer B")
+
+    response = client.post(
+        f"/api/workspaces/{workspace_a['workspace_id']}/analyze",
+        files={
+            "file": (
+                "customer_a.csv",
+                make_customer_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    datasets_a = client.get(
+        f"/api/workspaces/{workspace_a['workspace_id']}/datasets"
+    ).json()
+
+    datasets_b = client.get(
+        f"/api/workspaces/{workspace_b['workspace_id']}/datasets"
+    ).json()
+
+    assert datasets_a["count"] == 1
+    assert datasets_a["datasets"][0]["filename"] == "customer_a.csv"
+    assert datasets_b["count"] == 0
+
+
+def test_workspace_analysis_registers_metadata_only(client):
+    workspace = create_test_workspace(client)
+
+    response = client.post(
+        f"/api/workspaces/{workspace['workspace_id']}/analyze",
+        files={
+            "file": (
+                "customer.csv",
+                make_customer_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+
+    assert data["workspace"]["workspace_id"] == workspace["workspace_id"]
+    assert data["dataset"]["filename"] == "customer.csv"
+    assert data["registration"]["filename"] == "customer.csv"
+    assert data["registration"]["row_count"] == 120
+    assert data["storage"] == "metadata_only"
+    assert data["file_contents_permanently_saved"] is False
+    assert data["model_retraining_triggered"] is False
+    assert "analysis" in data
+
+
+def test_workspace_analysis_rejects_missing_workspace(client):
+    response = client.post(
+        "/api/workspaces/missing-workspace/analyze",
+        files={
+            "file": (
+                "customer.csv",
+                make_customer_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 404
+
+
+def test_workspace_analysis_rejects_inactive_workspace(client):
+    workspace = create_test_workspace(client)
+
+    client.patch(
+        f"/api/workspaces/{workspace['workspace_id']}/status",
+        json={"status": "inactive"},
+    )
+
+    response = client.post(
+        f"/api/workspaces/{workspace['workspace_id']}/analyze",
+        files={
+            "file": (
+                "customer.csv",
+                make_customer_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 409
+
+
+def test_workspace_analysis_rejects_unsupported_format(client):
+    workspace = create_test_workspace(client)
+
+    response = client.post(
+        f"/api/workspaces/{workspace['workspace_id']}/analyze",
+        files={
+            "file": (
+                "customer.exe",
+                b"invalid content",
+                "application/octet-stream",
+            )
+        },
+    )
+
+    assert response.status_code == 400
+
+
+def test_workspace_analysis_rejects_invalid_csv(client):
+    workspace = create_test_workspace(client)
+
+    response = client.post(
+        f"/api/workspaces/{workspace['workspace_id']}/analyze",
+        files={
+            "file": (
+                "customer.csv",
+                b"",
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 400
+
+    datasets = client.get(
+        f"/api/workspaces/{workspace['workspace_id']}/datasets"
+    )
+
+    assert datasets.status_code == 200
+    assert datasets.json()["count"] == 0
+
+
+def test_existing_customer_analysis_remains_in_memory(client):
+    response = client.post(
+        "/api/customer/analyze",
+        files={
+            "file": (
+                "legacy_customer.csv",
+                make_customer_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+
+    assert data["dataset"]["filename"] == "legacy_customer.csv"
+    assert "analysis" in data
+    assert "storage" not in data
+    assert "registration" not in data
