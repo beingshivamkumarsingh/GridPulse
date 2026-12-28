@@ -373,3 +373,76 @@ async def upload_customer_dataset(
 
     finally:
         await file.close()
+
+from backend.forecasting.engine import forecast_customer_dataset
+
+
+# ---------------------------------------------------------
+# CUSTOMER-SPECIFIC FORECASTING
+# ---------------------------------------------------------
+
+@app.post("/api/customer/forecast")
+async def forecast_customer_upload(
+    file: UploadFile = File(...),
+):
+    """
+    Generate statistical forecasts from an individual customer dataset.
+
+    Processing is in memory only. No NESO or simulator models
+    are reused, modified, or retrained.
+    """
+
+    if not file.filename:
+        raise HTTPException(
+            status_code=400,
+            detail="A filename is required.",
+        )
+
+    try:
+        content = await file.read(MAX_UPLOAD_BYTES + 1)
+
+        dataset = parse_uploaded_file(
+            filename=file.filename,
+            content=content,
+        )
+
+        result = forecast_customer_dataset(
+            dataframe=dataset.dataframe,
+            detected_fields=dataset.detected_fields,
+        )
+
+        return {
+            "status": result["status"],
+            "message": (
+                "Customer-specific forecasting completed."
+                if result["status"] == "completed"
+                else "Customer dataset is not eligible for forecasting."
+            ),
+            "dataset": dataset.metadata,
+            "forecasting": result,
+            "processing": {
+                "storage": "in_memory",
+                "permanently_saved": False,
+                "neso_data_modified": False,
+                "models_modified": False,
+                "automatic_retraining": False,
+            },
+        }
+
+    except IngestionError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "An unexpected error occurred during "
+                "customer forecasting."
+            ),
+        ) from exc
+
+    finally:
+        await file.close()
