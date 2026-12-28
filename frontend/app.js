@@ -66,4 +66,60 @@ $("reset").addEventListener("click",async()=>{
   document.querySelectorAll("[data-mode]").forEach(b=>b.classList.toggle("active",b.dataset.mode==="normal"));
 });
 setInterval(()=>{if(latest)drawTopology(latest);},80);
+
+async function loadHistoricalEvaluation(){
+  const status = $("historicalStatus");
+
+  try{
+    const response = await fetch("/api/real-data/evaluation");
+    if(!response.ok) throw new Error("Evaluation API returned HTTP " + response.status);
+
+    const data = await response.json();
+    const lightgbm = data.lightgbm;
+    const baseline = data.persistence_baseline;
+    const conformal = data.conformal;
+    const period = data.data_period;
+
+    if(!lightgbm || !baseline || !conformal || !period){
+      throw new Error("Evaluation artifact is missing required metrics.");
+    }
+
+    const improvement = baseline.mae_hz > 0
+      ? ((baseline.mae_hz - lightgbm.mae_hz) / baseline.mae_hz) * 100
+      : 0;
+
+    $("realMae").textContent = lightgbm.mae_hz.toFixed(5);
+    $("baselineMae").textContent = baseline.mae_hz.toFixed(5);
+    $("realRmse").textContent = lightgbm.rmse_hz.toFixed(5);
+    $("realCoverage").textContent =
+      (conformal.empirical_test_coverage * 100).toFixed(2) + "%";
+    $("nominalCoverage").textContent =
+      "Nominal target: " + (conformal.nominal_confidence * 100).toFixed(0) + "%";
+    $("realPeriod").textContent =
+      period.start.slice(0,10) + " to " + period.end.slice(0,10);
+    $("realObservations").textContent =
+      Number(data.raw_observations).toLocaleString();
+    $("realSamples").textContent =
+      Number(data.sample_count).toLocaleString();
+    $("realHorizon").textContent =
+      data.forecast_horizon_seconds + " seconds";
+    $("realInterval").textContent =
+      conformal.mean_interval_width_hz.toFixed(5) + " Hz";
+    $("realImprovement").textContent =
+      improvement.toFixed(2) + "%";
+
+    status.textContent =
+      "Historical evaluation loaded · Chronological 70/15/15 split · "
+      + Number(data.split.test).toLocaleString() + " held-out test samples";
+    status.className = "historical-status loaded";
+  }catch(error){
+    console.error("Historical evaluation could not be loaded:", error);
+    status.textContent =
+      "Historical evaluation unavailable. Check that models/neso/evaluation.json exists.";
+    status.className = "historical-status unavailable";
+  }
+}
+
+loadHistoricalEvaluation();
+
 poll();setInterval(poll,1000);

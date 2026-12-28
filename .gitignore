@@ -9,3 +9,7 @@ backend/*.db
 *.db
 *.sqlite
 *.sqlite3
+
+# Real-world datasets - keep large raw files out of Git
+data/raw/*
+data/processed/*

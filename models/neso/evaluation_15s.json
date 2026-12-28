@@ -1,0 +1,37 @@
+{
+  "experiment": "Dedicated 15-second sampled training",
+  "dataset": "NESO Great Britain historical frequency",
+  "forecast_horizon_seconds": 15,
+  "sample_step_seconds": 15,
+  "split": {
+    "training": 120956,
+    "calibration": 25919,
+    "test": 25920,
+    "method": "chronological 70/15/15"
+  },
+  "test_period": {
+    "start": "2021-04-26 12:00:00",
+    "end": "2021-04-30 23:59:45"
+  },
+  "lightgbm": {
+    "mae_hz": 0.012694485585943868,
+    "rmse_hz": 0.016999121591577702
+  },
+  "persistence_baseline": {
+    "mae_hz": 0.01319583598524332,
+    "rmse_hz": 0.01777051162085545
+  },
+  "conformal": {
+    "alpha": 0.05,
+    "nominal_confidence": 0.95,
+    "q_hat_hz": 0.030446812055792805,
+    "test_coverage": 0.935570987654321,
+    "mean_interval_width_hz": 0.06089362411158561
+  },
+  "caveats": [
+    "Historical Great Britain frequency observations.",
+    "15-second spaced samples and 15-second forecast horizon.",
+    "Conformal guarantee requires exchangeability assumptions.",
+    "This is not a certified grid protection model."
+  ]
+}

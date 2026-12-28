@@ -1,0 +1,80 @@
+{
+  "dataset": "NESO Great Britain historical system frequency",
+  "source_file": "neso_frequency_2021_04.csv",
+  "data_period": {
+    "start": "2021-04-01 00:00:00",
+    "end": "2021-04-30 23:59:59"
+  },
+  "raw_observations": 2592000,
+  "sample_count": 518385,
+  "sample_step_seconds": 5,
+  "forecast_horizon_seconds": 15,
+  "feature_count": 14,
+  "features": [
+    "frequency_hz",
+    "lag_1s",
+    "lag_5s",
+    "lag_10s",
+    "lag_15s",
+    "lag_30s",
+    "lag_60s",
+    "mean_5s",
+    "mean_15s",
+    "mean_60s",
+    "std_15s",
+    "std_60s",
+    "rocof_1s",
+    "rocof_5s"
+  ],
+  "split": {
+    "training": 362866,
+    "calibration": 77755,
+    "test": 77758,
+    "method": "purged chronological 70/15/15",
+    "purged_rows_per_boundary": 3,
+    "purge_horizon_seconds": 15
+  },
+  "lightgbm": {
+    "mae_hz": 0.012712562058879313,
+    "rmse_hz": 0.01695826271215705
+  },
+  "persistence_baseline": {
+    "mae_hz": 0.013236556120249232,
+    "rmse_hz": 0.01776906878438842
+  },
+  "improvement_over_persistence": {
+    "mae_percent": 3.9586887753100317,
+    "rmse_percent": 4.56301949229737
+  },
+  "conformal": {
+    "alpha": 0.05,
+    "nominal_confidence": 0.95,
+    "q_hat_hz": 0.03089522554316204,
+    "empirical_test_coverage": 0.9397746855629002,
+    "mean_interval_width_hz": 0.06179045108632408,
+    "method": "absolute-residual split conformal"
+  },
+  "test_period": {
+    "start": "2021-04-26 12:00:10",
+    "end": "2021-04-30 23:59:55"
+  },
+  "model_configuration": {
+    "algorithm": "LightGBM Regressor",
+    "n_estimators": 250,
+    "max_depth": 6,
+    "num_leaves": 31,
+    "learning_rate": 0.04,
+    "random_state": 42,
+    "n_jobs": 2
+  },
+  "caveats": [
+    "Historical Great Britain frequency data, not Indian grid data.",
+    "Frequency-only model; no voltage, load, solar, or THD inputs.",
+    "The test set belongs to the same historical month as training.",
+    "Temporal purging prevents direct target overlap across split boundaries.",
+    "Non-overlapping targets do not guarantee independent residuals.",
+    "Conformal coverage is empirical and not a safety guarantee.",
+    "Historical test performance does not establish live-grid safety.",
+    "This model is not certified for physical grid protection."
+  ]
+}

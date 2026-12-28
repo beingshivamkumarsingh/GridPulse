@@ -73,3 +73,29 @@ def reset():
     relay.reset()
     history.clear()
     return {"status":"reset","breaker_state":relay.state,"scenario":meter.scenario}
+
+
+
+@app.get("/api/real-data/evaluation")
+def real_data_evaluation():
+    """Return precomputed evaluation metrics for historical NESO data."""
+    import json
+
+    evaluation_file = ROOT / "models" / "neso" / "evaluation.json"
+
+    if not evaluation_file.exists():
+        raise HTTPException(
+            status_code=503,
+            detail="Historical NESO evaluation artifact is unavailable.",
+        )
+
+    try:
+        with evaluation_file.open("r", encoding="utf-8") as file:
+            evaluation = json.load(file)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Could not read historical evaluation artifact.",
+        ) from exc
+
+    return evaluation

@@ -1,0 +1,84 @@
+{
+  "evaluation": "Purged 15-second non-overlapping forecast targets",
+  "dataset": "NESO Great Britain historical system frequency",
+  "model_training_sampling_interval_seconds": 5,
+  "diagnostic_sampling_interval_seconds": 15,
+  "forecast_horizon_seconds": 15,
+  "samples": {
+    "total": 172795,
+    "calibration": 25918,
+    "test": 25920
+  },
+  "split": {
+    "method": "purged chronological 70/15/15",
+    "purged_rows_per_boundary": 1,
+    "purge_horizon_seconds": 15
+  },
+  "test_period": {
+    "start": "2021-04-26 12:00:00",
+    "end": "2021-04-30 23:59:45"
+  },
+  "lightgbm": {
+    "mae_hz": 0.012678375582186532,
+    "rmse_hz": 0.016978464204383495
+  },
+  "persistence_baseline": {
+    "mae_hz": 0.013195835072317242,
+    "rmse_hz": 0.017770510451250353
+  },
+  "improvement_over_persistence": {
+    "mae_percent": 3.9213849468023247
+  },
+  "conformal": {
+    "alpha": 0.05,
+    "nominal_confidence": 0.95,
+    "q_hat_hz": 0.030431224820816283,
+    "test_coverage": 0.9359567901234568,
+    "mean_interval_width_hz": 0.060862449641632566,
+    "method": "absolute-residual split conformal"
+  },
+  "test_residual_autocorrelation_lag_1": 0.012956079786886433,
+  "daily_results": {
+    "2021-04-26": {
+      "samples": 2880,
+      "coverage": 0.9239583333333333,
+      "mae_hz": 0.01376084798809,
+      "rmse_hz": 0.0179336677285045
+    },
+    "2021-04-27": {
+      "samples": 5760,
+      "coverage": 0.9401041666666666,
+      "mae_hz": 0.012528827180706007,
+      "rmse_hz": 0.01668877815917019
+    },
+    "2021-04-28": {
+      "samples": 5760,
+      "coverage": 0.9362847222222223,
+      "mae_hz": 0.012602916462079058,
+      "rmse_hz": 0.01676772912513987
+    },
+    "2021-04-29": {
+      "samples": 5760,
+      "coverage": 0.9319444444444445,
+      "mae_hz": 0.012949452836353492,
+      "rmse_hz": 0.017290092224451815
+    },
+    "2021-04-30": {
+      "samples": 5760,
+      "coverage": 0.9414930555555555,
+      "mae_hz": 0.012091069646655834,
+      "rmse_hz": 0.0166667197024364
+    }
+  },
+  "caveats": [
+    "The forecasting model was trained using five-second sampled examples.",
+    "This diagnostic uses fifteen-second spaced forecast targets.",
+    "The diagnostic uses the same historical April 2021 dataset.",
+    "The test period is not an independent external dataset.",
+    "Non-overlapping targets do not guarantee independent residuals.",
+    "Temporal purging reduces direct boundary overlap.",
+    "Conformal coverage is empirical and not a safety guarantee.",
+    "Historical performance does not establish live-grid safety.",
+    "This is not a certified physical grid protection model."
+  ]
+}

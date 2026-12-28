@@ -50,6 +50,65 @@
     <div class="panel-head"><div><div class="eyebrow">PERSISTENT EVENT STORE</div><h3>Breaker incident history</h3></div><span class="pill">SQLITE · LATEST 12</span></div>
     <div class="table-wrap"><table><thead><tr><th>Timestamp</th><th>Event</th><th>Reason</th><th>Frequency</th><th>Predicted floor</th><th>Scenario</th></tr></thead><tbody id="events"><tr><td colspan="6">Waiting for telemetry…</td></tr></tbody></table></div>
   </section>
+  <section class="panel historical-panel" id="historicalEvaluation">
+    <div class="panel-head">
+      <div>
+        <div class="eyebrow">REAL-WORLD HISTORICAL DATA</div>
+        <h3>Historical grid frequency intelligence</h3>
+      </div>
+      <span class="pill">NESO · GREAT BRITAIN</span>
+    </div>
+
+    <p class="historical-description">
+      Independent offline evaluation using one-second historical electricity
+      system frequency observations from April 2021. These results do not
+      control or validate the live simulated protection relay.
+    </p>
+
+    <div id="historicalStatus" class="historical-status" aria-live="polite">
+      Loading historical evaluation...
+    </div>
+
+    <div class="historical-grid">
+      <article class="historical-metric">
+        <label>LIGHTGBM MAE</label>
+        <strong id="realMae">--</strong>
+        <small>Hz · 15-second forecast</small>
+      </article>
+      <article class="historical-metric">
+        <label>PERSISTENCE MAE</label>
+        <strong id="baselineMae">--</strong>
+        <small>Hz · baseline forecast</small>
+      </article>
+      <article class="historical-metric">
+        <label>LIGHTGBM RMSE</label>
+        <strong id="realRmse">--</strong>
+        <small>Hz · test set</small>
+      </article>
+      <article class="historical-metric">
+        <label>TEST COVERAGE</label>
+        <strong id="realCoverage">--</strong>
+        <small id="nominalCoverage">Nominal target: --</small>
+      </article>
+    </div>
+
+    <div class="historical-details">
+      <div><span>Dataset period</span><b id="realPeriod">--</b></div>
+      <div><span>Raw observations</span><b id="realObservations">--</b></div>
+      <div><span>Model evaluation samples</span><b id="realSamples">--</b></div>
+      <div><span>Forecast horizon</span><b id="realHorizon">--</b></div>
+      <div><span>Mean interval width</span><b id="realInterval">--</b></div>
+      <div><span>MAE improvement vs baseline</span><b id="realImprovement">--</b></div>
+    </div>
+
+    <p class="historical-caveat">
+      Research limitation: this is historical Great Britain frequency-only
+      data, not Indian grid telemetry. The measured conformal coverage is
+      empirical, not a safety guarantee. No voltage, load, solar or THD
+      measurements are included in this dataset.
+    </p>
+  </section>
+
   <footer>GRIDPULSE · SIMULATED DIGITAL TWIN · NOT FOR CONNECTION TO PHYSICAL GRID EQUIPMENT</footer>
 </main>
 <script src="/static/app.js"></script>

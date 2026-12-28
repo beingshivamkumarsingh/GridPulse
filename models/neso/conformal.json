@@ -1,0 +1,10 @@
+{
+  "alpha": 0.05,
+  "confidence": 0.95,
+  "q_hat": 0.03089522554316204,
+  "calibration_samples": 77755,
+  "horizon_seconds": 15,
+  "sampling_interval_seconds": 5,
+  "method": "absolute-residual split conformal",
+  "boundary_purge_rows": 3
+}

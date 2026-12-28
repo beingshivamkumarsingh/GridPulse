@@ -1,0 +1,8 @@
+{
+  "alpha": 0.05,
+  "confidence": 0.95,
+  "q_hat": 0.030446812055792805,
+  "calibration_samples": 25919,
+  "horizon_seconds": 15,
+  "sampling_interval_seconds": 15
+}
