@@ -240,13 +240,20 @@ def analyze_customer_dataset(
     for module in modules.values():
         status = module["status"]
 
-        if status in status_counts:
+        if status == "eligible":
+            status_counts["completed"] += 1
+        elif status in status_counts:
             status_counts[status] += 1
         elif status in (
             "invalid_timestamps",
             "duplicate_timestamps",
+            "unordered_timestamps",
+            "invalid_sampling_interval",
+            "irregular_sampling",
         ):
             status_counts["invalid_data"] += 1
+        elif status == "no_forecastable_fields":
+            status_counts["insufficient_data"] += 1
         else:
             status_counts["error"] += 1
 

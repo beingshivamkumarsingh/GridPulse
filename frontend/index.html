@@ -109,6 +109,141 @@
     </p>
   </section>
 
+
+  <section class="panel customer-panel" id="customerIntelligence">
+    <div class="panel-head">
+      <div>
+        <div class="eyebrow">CUSTOMER DATA INTELLIGENCE</div>
+        <h3>Customer Grid Intelligence</h3>
+      </div>
+      <span class="pill">INDEPENDENT ANALYSIS</span>
+    </div>
+
+    <p class="customer-description">
+      Upload a customer dataset to run data quality checks, electrical
+      anomaly screening, forecasting eligibility, load and renewable
+      forecasts, and preliminary transformer telemetry analysis.
+      Customer analysis is isolated from the live simulator and NESO data.
+    </p>
+
+    <form id="customerUploadForm" class="customer-upload-form">
+      <div class="customer-file-field">
+        <label for="customerFile">CUSTOMER DATASET</label>
+        <input
+          id="customerFile"
+          name="file"
+          type="file"
+          accept=".csv,.xlsx,.json"
+          required
+        >
+        <small>Supported formats: CSV, XLSX, JSON</small>
+      </div>
+
+      <div class="customer-horizon-field">
+        <label for="customerHorizon">FORECAST HORIZON</label>
+        <select id="customerHorizon" name="horizon_profile">
+          <option value="short">Short - 5 steps</option>
+          <option value="medium">Medium - 15 steps</option>
+          <option value="long">Long - 30 steps</option>
+        </select>
+      </div>
+
+      <button type="submit" id="customerAnalyzeButton">
+        Analyze customer dataset
+      </button>
+    </form>
+
+    <div id="customerFileName" class="customer-file-name" aria-live="polite">
+      No dataset selected.
+    </div>
+
+    <div
+      id="customerAnalysisStatus"
+      class="customer-analysis-status"
+      role="status"
+      aria-live="polite"
+    >
+      Ready for a customer dataset.
+    </div>
+
+    <div id="customerAnalysisResults" class="customer-results" hidden>
+      <div class="customer-result-heading">
+        <div>
+          <div class="eyebrow">ANALYSIS REPORT</div>
+          <h3 id="customerResultTitle">Customer analysis</h3>
+        </div>
+        <span id="customerOverallStatus" class="customer-status-tag">--</span>
+      </div>
+
+      <div id="customerDatasetSummary" class="customer-summary-grid"></div>
+
+      <div class="customer-execution">
+        <h4>Module execution summary</h4>
+        <div id="customerExecutionSummary" class="customer-summary-grid"></div>
+      </div>
+
+      <div class="customer-module-grid">
+        <article class="customer-module" id="customerQuality">
+          <div class="customer-module-heading">
+            <h4>Data quality</h4>
+            <span class="customer-module-status"></span>
+          </div>
+          <div class="customer-module-content"></div>
+        </article>
+
+        <article class="customer-module" id="customerAnomalies">
+          <div class="customer-module-heading">
+            <h4>Anomaly screening</h4>
+            <span class="customer-module-status"></span>
+          </div>
+          <div class="customer-module-content"></div>
+        </article>
+
+        <article class="customer-module" id="customerEligibility">
+          <div class="customer-module-heading">
+            <h4>Forecasting eligibility</h4>
+            <span class="customer-module-status"></span>
+          </div>
+          <div class="customer-module-content"></div>
+        </article>
+
+        <article class="customer-module" id="customerLoadForecast">
+          <div class="customer-module-heading">
+            <h4>Load forecasting</h4>
+            <span class="customer-module-status"></span>
+          </div>
+          <div class="customer-module-content"></div>
+        </article>
+
+        <article class="customer-module" id="customerRenewableForecast">
+          <div class="customer-module-heading">
+            <h4>Renewable forecasting</h4>
+            <span class="customer-module-status"></span>
+          </div>
+          <div class="customer-module-content"></div>
+        </article>
+
+        <article class="customer-module" id="customerTransformer">
+          <div class="customer-module-heading">
+            <h4>Transformer analysis</h4>
+            <span class="customer-module-status"></span>
+          </div>
+          <div class="customer-module-content"></div>
+        </article>
+      </div>
+
+      <div class="customer-processing">
+        <h4>Processing and isolation</h4>
+        <div id="customerProcessingDetails"></div>
+      </div>
+
+      <div class="customer-limitations">
+        <h4>Interpretation and limitations</h4>
+        <ul id="customerLimitations"></ul>
+      </div>
+    </div>
+  </section>
+
   <footer>GRIDPULSE · SIMULATED DIGITAL TWIN · NOT FOR CONNECTION TO PHYSICAL GRID EQUIPMENT</footer>
 </main>
 <script src="/static/app.js"></script>

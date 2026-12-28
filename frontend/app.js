@@ -123,3 +123,567 @@ async function loadHistoricalEvaluation(){
 loadHistoricalEvaluation();
 
 poll();setInterval(poll,1000);
+(() => {
+  "use strict";
+
+  const form = document.getElementById("customerUploadForm");
+  if (!form) return;
+
+  const fileInput = document.getElementById("customerFile");
+  const horizonInput = document.getElementById("customerHorizon");
+  const submitButton = document.getElementById("customerAnalyzeButton");
+  const fileName = document.getElementById("customerFileName");
+  const statusBox = document.getElementById("customerAnalysisStatus");
+  const results = document.getElementById("customerAnalysisResults");
+
+  const moduleIds = {
+    data_quality: "customerQuality",
+    anomaly_detection: "customerAnomalies",
+    forecasting_eligibility: "customerEligibility",
+    load_forecasting: "customerLoadForecast",
+    renewable_forecasting: "customerRenewableForecast",
+    transformer_analysis: "customerTransformer"
+  };
+
+  const $ = (tag, className, value) => {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (value !== undefined && value !== null) {
+      element.textContent = String(value);
+    }
+    return element;
+  };
+
+  const formatValue = value => {
+    if (value === null || value === undefined) return "—";
+    if (typeof value === "boolean") return value ? "Yes" : "No";
+    if (typeof value === "number") {
+      return Number.isFinite(value) ? Number(value.toFixed(4)).toString() : "—";
+    }
+    if (typeof value === "string") return value;
+    return String(value);
+  };
+
+  const formatLabel = value =>
+    String(value)
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, letter => letter.toUpperCase());
+
+  function addStat(parent, label, value) {
+    const stat = $("div", "customer-stat");
+    stat.append(
+      $("span", "customer-stat-label", label),
+      $("strong", "customer-stat-value", formatValue(value))
+    );
+    parent.append(stat);
+  }
+
+  function addLine(parent, label, value) {
+    const paragraph = $("p");
+    paragraph.append(
+      $("strong", "", `${label}: `),
+      document.createTextNode(formatValue(value))
+    );
+    parent.append(paragraph);
+  }
+
+  function addList(parent, values, emptyMessage = "No items reported.") {
+    if (!Array.isArray(values) || values.length === 0) {
+      parent.append($("p", "customer-empty", emptyMessage));
+      return;
+    }
+
+    const list = $("ul");
+    values.slice(0, 60).forEach(item => {
+      list.append($("li", "", typeof item === "object"
+        ? JSON.stringify(item)
+        : formatValue(item)));
+    });
+    if (values.length > 60) {
+      list.append($("li", "", `${values.length - 60} additional items omitted.`));
+    }
+    parent.append(list);
+  }
+
+  function addTable(parent, headers, rows) {
+    if (!Array.isArray(rows) || rows.length === 0) return;
+
+    const table = $("table");
+    const thead = $("thead");
+    const headerRow = $("tr");
+
+    headers.forEach(header => headerRow.append($("th", "", header)));
+    thead.append(headerRow);
+    table.append(thead);
+
+    const tbody = $("tbody");
+    rows.slice(0, 100).forEach(row => {
+      const tr = $("tr");
+      row.forEach(value => tr.append($("td", "", formatValue(value))));
+      tbody.append(tr);
+    });
+
+    table.append(tbody);
+    parent.append(table);
+  }
+
+  function renderObject(parent, object, depth = 0) {
+    if (object === null || object === undefined) {
+      parent.append($("p", "customer-empty", "No result details available."));
+      return;
+    }
+
+    if (typeof object !== "object") {
+      parent.append($("p", "", formatValue(object)));
+      return;
+    }
+
+    if (depth > 3) {
+      parent.append($("p", "customer-empty", "Additional nested details omitted."));
+      return;
+    }
+
+    const entries = Object.entries(object).slice(0, 35);
+    if (!entries.length) {
+      parent.append($("p", "customer-empty", "No details reported."));
+      return;
+    }
+
+    entries.forEach(([key, value]) => {
+      if (value === null || value === undefined) return;
+
+      if (Array.isArray(value)) {
+        const section = $("div");
+        section.append($("strong", "", `${formatLabel(key)} (${value.length})`));
+        if (value.length && typeof value[0] === "object" && value[0] !== null) {
+          value.slice(0, 8).forEach(item => {
+            const itemBox = $("div");
+            renderObject(itemBox, item, depth + 1);
+            section.append(itemBox);
+          });
+          if (value.length > 8) {
+            section.append($("p", "customer-empty", `${value.length - 8} more entries omitted.`));
+          }
+        } else {
+          addList(section, value);
+        }
+        parent.append(section);
+      } else if (typeof value === "object") {
+        const section = $("div");
+        section.append($("strong", "", formatLabel(key)));
+        renderObject(section, value, depth + 1);
+        parent.append(section);
+      } else {
+        addLine(parent, formatLabel(key), value);
+      }
+    });
+
+    if (Object.keys(object).length > 35) {
+      parent.append($("p", "customer-empty", "Additional fields omitted."));
+    }
+  }
+
+  function setStatus(element, status) {
+    const normalized = String(status || "unknown")
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, "");
+    element.textContent = formatLabel(status || "Unknown");
+    element.dataset.status = normalized;
+  }
+
+  function renderModule(key, module) {
+    const id = moduleIds[key];
+    const card = id && document.getElementById(id);
+    if (!card) return;
+
+    const statusElement = card.querySelector(".customer-module-status");
+    const content = card.querySelector(".customer-module-content");
+    content.replaceChildren();
+
+    const status = module?.status || "unknown";
+    setStatus(statusElement, status);
+
+    if (module?.reason) addLine(content, "Reason", module.reason);
+    if (module?.error) addLine(content, "Error", module.error);
+
+    const data = module?.result;
+    if (!data) {
+      if (!module?.reason && !module?.error) {
+        content.append($("p", "customer-empty", "No result data returned."));
+      }
+      return;
+    }
+
+    switch (key) {
+      case "data_quality":
+        renderQuality(content, data);
+        break;
+      case "anomaly_detection":
+        renderAnomalies(content, data);
+        break;
+      case "forecasting_eligibility":
+        renderEligibility(content, data);
+        break;
+      case "load_forecasting":
+        renderLoad(content, data);
+        break;
+      case "renewable_forecasting":
+        renderRenewables(content, data);
+        break;
+      case "transformer_analysis":
+        renderTransformers(content, data);
+        break;
+      default:
+        renderObject(content, data);
+    }
+  }
+
+  function renderQuality(parent, data) {
+    addStat(parent, "Quality score", data.quality_score ?? "—");
+    addStat(parent, "Rows", data.row_count);
+    addStat(parent, "Columns", data.column_count);
+    addStat(parent, "Duplicate rows", data.duplicate_rows);
+    addStat(parent, "Issues", data.issue_count);
+
+    if (data.severity_counts) renderObject(parent, { severity_counts: data.severity_counts });
+
+    if (data.missing_values) {
+      const missing = Object.entries(data.missing_values)
+        .filter(([, count]) => Number(count) > 0);
+      parent.append($("strong", "", "Missing values"));
+      addTable(parent, ["Column", "Missing"], missing);
+      if (!missing.length) parent.append($("p", "customer-empty", "No missing values reported."));
+    }
+
+    if (Array.isArray(data.issues)) {
+      parent.append($("strong", "", "Quality issues"));
+      data.issues.slice(0, 30).forEach(issue => {
+        const item = $("div");
+        addLine(item, issue.severity || "Issue", issue.message || issue.code || "Unspecified issue");
+        if (issue.column) addLine(item, "Column", issue.column);
+        if (issue.count !== undefined) addLine(item, "Count", issue.count);
+        parent.append(item);
+      });
+      if (!data.issues.length) parent.append($("p", "customer-empty", "No quality issues reported."));
+    }
+
+    addLine(parent, "Screening limits configurable", data.thresholds_are_configurable_screening_limits);
+  }
+
+  function renderAnomalies(parent, data) {
+    addStat(parent, "Anomalies", data.anomaly_count);
+    addStat(parent, "Affected rows", data.affected_row_count);
+
+    if (data.severity_counts) renderObject(parent, { severity_counts: data.severity_counts });
+
+    parent.append($("strong", "", "Detection methods"));
+    addList(parent, data.detection_methods);
+
+    parent.append($("strong", "", "Findings"));
+    if (Array.isArray(data.findings)) {
+      data.findings.slice(0, 25).forEach(finding => {
+        const item = $("div");
+        addLine(item, finding.severity || "Finding", finding.message || finding.code);
+        addLine(item, "Field", finding.field || finding.column);
+        addLine(item, "Method", finding.method);
+        addLine(item, "Count", finding.count);
+        if (finding.evidence) renderObject(item, { evidence: finding.evidence });
+        parent.append(item);
+      });
+      if (!data.findings.length) parent.append($("p", "customer-empty", "No findings reported."));
+    }
+
+    if (data.interpretation) addLine(parent, "Interpretation", data.interpretation);
+    addLine(parent, "Models modified", data.models_modified);
+    addLine(parent, "Automatic retraining", data.automatic_retraining);
+  }
+
+  function renderEligibility(parent, data) {
+    addLine(parent, "Eligibility", data.eligible);
+    addLine(parent, "Reason", data.reason);
+    addLine(parent, "Rows", data.row_count);
+    addLine(parent, "Sampling interval (seconds)", data.sampling_interval_seconds);
+    addLine(parent, "Timestamp column", data.timestamp_column);
+    addLine(parent, "Minimum observations", data.minimum_observations);
+    addLine(parent, "Irregular intervals", data.irregular_interval_count);
+
+    parent.append($("strong", "", "Eligible fields"));
+    addList(parent, data.eligible_fields);
+
+    if (data.fields) {
+      parent.append($("strong", "", "Field assessment"));
+      Object.entries(data.fields).forEach(([field, details]) => {
+        const item = $("div");
+        addLine(item, field, details.eligible ? "Eligible" : "Not eligible");
+        addLine(item, "Valid observations", details.valid_observations);
+        addLine(item, "Missing observations", details.missing_observations);
+        addLine(item, "Missing fraction", details.missing_fraction);
+        if (details.reasons) addList(item, details.reasons);
+        parent.append(item);
+      });
+    }
+  }
+
+  function renderForecastRows(parent, forecasts) {
+    if (!Array.isArray(forecasts) || forecasts.length === 0) {
+      parent.append($("p", "customer-empty", "No forecast steps available."));
+      return;
+    }
+
+    const rows = forecasts.slice(0, 30).map(item => [
+      item.step,
+      item.timestamp,
+      item.predicted_value ?? item.predicted_generation_kw ?? item.predicted_kw
+    ]);
+    addTable(parent, ["Step", "Timestamp", "Prediction"], rows);
+  }
+
+  function renderLoad(parent, data) {
+    addLine(parent, "Forecast status", data.status);
+    addLine(parent, "Reason", data.reason);
+    addLine(parent, "Target", data.target);
+    addLine(parent, "Column", data.column);
+    addLine(parent, "Selected method", data.selected_method);
+
+    if (data.horizon) renderObject(parent, { horizon: data.horizon });
+    if (data.load_eligibility) renderObject(parent, { load_eligibility: data.load_eligibility });
+    if (data.validation_metrics) renderObject(parent, { validation_metrics: data.validation_metrics });
+    if (data.lead_metrics) renderObject(parent, { lead_metrics: data.lead_metrics });
+
+    if (data.peak_load) {
+      parent.append($("strong", "", "Estimated peak load"));
+      renderObject(parent, data.peak_load);
+    }
+
+    parent.append($("strong", "", "Forecast steps"));
+    renderForecastRows(parent, data.forecasts);
+
+    addLine(parent, "Models modified", data.models_modified);
+    addLine(parent, "Automatic retraining", data.automatic_retraining);
+    if (data.interpretation) addLine(parent, "Interpretation", data.interpretation);
+  }
+
+  function renderRenewables(parent, data) {
+    addLine(parent, "Overall status", data.status);
+    if (data.horizon) renderObject(parent, { horizon: data.horizon });
+    addLine(parent, "Completed fields", (data.completed_fields || []).join(", ") || "None");
+
+    const forecasts = data.forecasts || {};
+    ["solar_kw", "wind_kw"].forEach(field => {
+      const item = forecasts[field];
+      const section = $("div");
+      section.append($("strong", "", formatLabel(field)));
+
+      if (!item) {
+        section.append($("p", "customer-empty", "No result returned for this field."));
+      } else {
+        addLine(section, "Status", item.status);
+        if (item.reason) addLine(section, "Reason", item.reason);
+        addLine(section, "Selected method", item.selected_method);
+
+        if (item.validation_metrics) renderObject(section, { validation_metrics: item.validation_metrics });
+        if (item.peak_generation) {
+          section.append($("strong", "", "Estimated peak generation"));
+          renderObject(section, item.peak_generation);
+        }
+
+        renderForecastRows(section, item.forecasts);
+      }
+
+      parent.append(section);
+    });
+
+    addLine(parent, "Models modified", data.models_modified);
+    addLine(parent, "Automatic retraining", data.automatic_retraining);
+    if (data.interpretation) addLine(parent, "Interpretation", data.interpretation);
+  }
+
+  function renderTransformers(parent, data) {
+    addLine(parent, "Transformer count", data.transformer_count);
+    addLine(parent, "Unassigned rows", data.unassigned_row_count);
+
+    if (!Array.isArray(data.transformers) || !data.transformers.length) {
+      parent.append($("p", "customer-empty", data.message || "No transformer results available."));
+      return;
+    }
+
+    data.transformers.slice(0, 30).forEach(transformer => {
+      const section = $("div");
+      section.append($("strong", "", `Transformer: ${formatValue(transformer.transformer_id)}`));
+      addLine(section, "Status", transformer.status);
+      addLine(section, "Rows", transformer.row_count);
+
+      if (transformer.capacity) renderObject(section, { capacity: transformer.capacity });
+      if (transformer.measurements) {
+        section.append($("strong", "", "Measurements"));
+        renderObject(section, transformer.measurements);
+      }
+      if (transformer.temperature_rise) {
+        section.append($("strong", "", "Temperature rise"));
+        renderObject(section, transformer.temperature_rise);
+      }
+      if (transformer.tap_position) {
+        section.append($("strong", "", "Tap position"));
+        renderObject(section, { tap_position: transformer.tap_position });
+      }
+      if (transformer.screening) {
+        section.append($("strong", "", "Configured screening"));
+        renderObject(section, transformer.screening);
+      }
+      if (transformer.limitations) {
+        section.append($("strong", "", "Limitations"));
+        addList(section, transformer.limitations);
+      }
+
+      parent.append(section);
+    });
+
+    addLine(parent, "Certified health index provided", data.health_index_provided);
+    addLine(parent, "Models modified", data.models_modified);
+    addLine(parent, "Automatic retraining", data.automatic_retraining);
+    if (data.interpretation) addLine(parent, "Interpretation", data.interpretation);
+  }
+
+  function renderSummary(response) {
+    const dataset = response.dataset || response.analysis?.dataset || {};
+    const summary = document.getElementById("customerDatasetSummary");
+    summary.replaceChildren();
+
+    addStat(summary, "File", fileInput.files[0]?.name || "Customer dataset");
+    addStat(summary, "Rows", dataset.row_count);
+    addStat(summary, "Columns", dataset.column_count);
+    addStat(summary, "Detected fields",
+      Object.keys(dataset.detected_fields || {}).length);
+
+    const execution = response.analysis?.execution_summary || {};
+    const executionContainer = document.getElementById("customerExecutionSummary");
+    executionContainer.replaceChildren();
+
+    Object.entries(execution).forEach(([key, value]) => {
+      if (typeof value === "number" || typeof value === "string") {
+        addStat(executionContainer, formatLabel(key), value);
+      }
+    });
+
+    if (!executionContainer.children.length) {
+      executionContainer.append($("p", "customer-empty", "Execution summary not supplied."));
+    }
+
+    const processing = response.analysis?.processing || {};
+    const processingContainer = document.getElementById("customerProcessingDetails");
+    processingContainer.replaceChildren();
+    processingContainer.className = "customer-processing-details";
+
+    Object.entries(processing).forEach(([key, value]) => {
+      const item = $("div", "customer-processing-item");
+      item.append(
+        $("span", "", formatLabel(key)),
+        $("strong", "", formatValue(value))
+      );
+      processingContainer.append(item);
+    });
+
+    const limitations = document.getElementById("customerLimitations");
+    limitations.replaceChildren();
+    addList(limitations, response.analysis?.limitations, "No limitations supplied.");
+
+    const modules = response.analysis?.modules || {};
+    Object.entries(moduleIds).forEach(([key]) => {
+      renderModule(key, modules[key] || {
+        status: "not_returned",
+        reason: "The API response did not include this module."
+      });
+    });
+
+    document.getElementById("customerResultTitle").textContent =
+      dataset.filename || fileInput.files[0]?.name || "Customer analysis";
+
+    const overall = response.status || response.analysis?.status || "completed";
+    setStatus(document.getElementById("customerOverallStatus"), overall);
+  }
+
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files?.[0];
+    fileName.textContent = file
+      ? `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`
+      : "No dataset selected.";
+  });
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const file = fileInput.files?.[0];
+    if (!file) {
+      statusBox.textContent = "Please select a CSV, XLSX, or JSON file.";
+      statusBox.dataset.status = "error";
+      return;
+    }
+
+    const extension = file.name.split(".").pop().toLowerCase();
+    if (!["csv", "xlsx", "json"].includes(extension)) {
+      statusBox.textContent = "Unsupported file type. Choose CSV, XLSX, or JSON.";
+      statusBox.dataset.status = "error";
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const horizon = horizonInput.value || "short";
+    submitButton.disabled = true;
+    submitButton.textContent = "Analyzing...";
+    results.hidden = true;
+    results.querySelectorAll(".customer-module-content").forEach(node => node.replaceChildren());
+
+    statusBox.textContent = "Uploading dataset and running independent analysis modules...";
+    statusBox.dataset.status = "loading";
+
+    try {
+      const response = await fetch(
+        `/api/customer/analyze?horizon_profile=${encodeURIComponent(horizon)}`,
+        {
+          method: "POST",
+          body: formData
+        }
+      );
+
+      const responseText = await response.text();
+      let payload;
+
+      try {
+        payload = JSON.parse(responseText);
+      } catch {
+        throw new Error(
+          response.ok
+            ? "The server returned an invalid JSON response."
+            : `Analysis request failed with HTTP ${response.status}.`
+        );
+      }
+
+      if (!response.ok) {
+        const detail = payload.detail;
+        const message = typeof detail === "string"
+          ? detail
+          : detail
+            ? JSON.stringify(detail)
+            : `HTTP ${response.status}`;
+        throw new Error(message);
+      }
+
+      if (!payload || typeof payload !== "object" || !payload.analysis) {
+        throw new Error("The server response did not contain an analysis report.");
+      }
+
+      renderSummary(payload);
+      results.hidden = false;
+      statusBox.textContent = payload.message || "Customer analysis completed. Review module statuses and limitations below.";
+      statusBox.dataset.status = "success";
+    } catch (error) {
+      statusBox.textContent = `Analysis failed: ${error?.message || "Unknown error"}`;
+      statusBox.dataset.status = "error";
+    } finally {
+      submitButton.disabled = false;
+      submitButton.textContent = "Analyze customer dataset";
+    }
+  });
+})();

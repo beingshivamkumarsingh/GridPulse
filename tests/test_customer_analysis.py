@@ -278,3 +278,16 @@ def test_module_failure_does_not_stop_other_analyses(monkeypatch):
 
     assert result["modules"]["data_quality"]["status"] == "error"
     assert result["modules"]["anomaly_detection"]["status"] == "completed"
+
+def test_execution_summary_counts_eligible_assessment_as_completed():
+    dataframe, fields = make_dataset(
+        rows=120,
+        include_wind=False,
+    )
+
+    result = analyze_customer_dataset(dataframe, fields)
+
+    assert result["modules"]["forecasting_eligibility"]["status"] == "eligible"
+    assert result["execution_summary"]["completed"] == 5
+    assert result["execution_summary"]["skipped"] == 1
+    assert result["execution_summary"]["error"] == 0
