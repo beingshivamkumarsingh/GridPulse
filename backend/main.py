@@ -34,6 +34,8 @@ from backend.ingestion.parser import (
     MAX_UPLOAD_BYTES,
 )
 
+from backend.diagnostics.quality import assess_data_quality
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -115,6 +117,7 @@ def health():
             "supported_formats": ["csv", "xlsx", "json"],
             "max_upload_size_mb": 20,
             "persistent_upload_storage": False,
+            "data_quality_diagnostics": True,
         },
     }
 
@@ -292,11 +295,22 @@ async def upload_customer_dataset(
         )
 
         if not numeric_dataframe.empty:
-            statistics_json = numeric_dataframe.describe().round(4).to_json()
+            statistics_json = (
+                numeric_dataframe.describe()
+                .round(4)
+                .to_json()
+            )
 
             numeric_summary = json.loads(statistics_json)
         else:
             numeric_summary = {}
+
+        # Run customer dataset quality diagnostics.
+        # This analyzes the uploaded DataFrame without modifying it.
+        data_quality = assess_data_quality(
+            dataframe,
+            detected_fields=dataset.detected_fields,
+        )
 
         return {
             "status": "success",
@@ -312,6 +326,8 @@ async def upload_customer_dataset(
                 ),
                 "numeric_summary": numeric_summary,
             },
+
+            "data_quality": data_quality,
 
             "preview": preview,
 
