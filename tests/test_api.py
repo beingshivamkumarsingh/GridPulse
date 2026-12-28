@@ -494,3 +494,254 @@ def test_customer_load_forecasting_advertised_by_health(client):
         "medium",
         "long",
     ]
+
+
+# ---------------------------------------------------------
+# CUSTOMER RENEWABLE FORECASTING API TESTS
+# ---------------------------------------------------------
+
+def make_renewable_csv(
+    include_solar=True,
+    include_wind=True,
+    rows=300,
+):
+    """Create an independently configurable renewable dataset."""
+
+    dataframe = pd.DataFrame({
+        "timestamp": pd.date_range(
+            "2026-01-01",
+            periods=rows,
+            freq="min",
+        ),
+    })
+
+    if include_solar:
+        dataframe["solar_kw"] = (
+            20.0 + np.arange(rows) * 0.1
+        )
+
+    if include_wind:
+        dataframe["wind_kw"] = (
+            40.0 + np.arange(rows) * 0.05
+        )
+
+    return dataframe.to_csv(index=False).encode("utf-8")
+
+
+def test_customer_renewable_forecasting_solar_only(client):
+    response = client.post(
+        "/api/customer/renewable-forecast",
+        files={
+            "file": (
+                "solar.csv",
+                make_renewable_csv(
+                    include_solar=True,
+                    include_wind=False,
+                ),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+    forecasting = data["forecasting"]
+
+    assert data["status"] == "completed"
+    assert forecasting["completed_fields"] == ["solar_kw"]
+
+    solar = forecasting["forecasts"]["solar_kw"]
+
+    assert solar["status"] == "completed"
+    assert solar["target"] == "solar_kw"
+    assert len(solar["forecasts"]) == 5
+    assert solar["peak_generation"]["available"] is True
+
+    assert forecasting["forecasts"]["wind_kw"]["status"] == (
+        "missing_wind_kw_field"
+    )
+
+    assert data["processing"]["models_modified"] is False
+    assert data["processing"]["automatic_retraining"] is False
+
+
+def test_customer_renewable_forecasting_wind_only(client):
+    response = client.post(
+        "/api/customer/renewable-forecast",
+        files={
+            "file": (
+                "wind.csv",
+                make_renewable_csv(
+                    include_solar=False,
+                    include_wind=True,
+                ),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+    forecasting = data["forecasting"]
+
+    assert data["status"] == "completed"
+    assert forecasting["completed_fields"] == ["wind_kw"]
+
+    wind = forecasting["forecasts"]["wind_kw"]
+
+    assert wind["status"] == "completed"
+    assert wind["target"] == "wind_kw"
+    assert len(wind["forecasts"]) == 5
+    assert wind["peak_generation"]["available"] is True
+
+    assert forecasting["forecasts"]["solar_kw"]["status"] == (
+        "missing_solar_kw_field"
+    )
+
+    assert data["processing"]["models_modified"] is False
+    assert data["processing"]["automatic_retraining"] is False
+
+
+def test_customer_renewable_forecasting_both_fields(client):
+    response = client.post(
+        "/api/customer/renewable-forecast",
+        files={
+            "file": (
+                "renewables.csv",
+                make_renewable_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+    forecasting = data["forecasting"]
+
+    assert data["status"] == "completed"
+    assert set(forecasting["completed_fields"]) == {
+        "solar_kw",
+        "wind_kw",
+    }
+
+    for field in ("solar_kw", "wind_kw"):
+        result = forecasting["forecasts"][field]
+
+        assert result["status"] == "completed"
+        assert len(result["forecasts"]) == 5
+        assert result["peak_generation"]["available"] is True
+        assert result["horizon"]["steps"] == 5
+
+    assert data["processing"]["storage"] == "in_memory"
+    assert data["processing"]["permanently_saved"] is False
+    assert data["processing"]["neso_data_modified"] is False
+    assert data["processing"]["models_modified"] is False
+    assert data["processing"]["automatic_retraining"] is False
+
+
+@pytest.mark.parametrize(
+    ("profile", "expected_steps"),
+    [
+        ("short", 5),
+        ("medium", 15),
+        ("long", 30),
+    ],
+)
+def test_customer_renewable_forecasting_horizon_profiles(
+    client,
+    profile,
+    expected_steps,
+):
+    response = client.post(
+        f"/api/customer/renewable-forecast?horizon_profile={profile}",
+        files={
+            "file": (
+                "renewables.csv",
+                make_renewable_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    forecasting = response.json()["forecasting"]
+
+    assert forecasting["horizon"]["profile"] == profile
+    assert forecasting["horizon"]["steps"] == expected_steps
+
+    for field in ("solar_kw", "wind_kw"):
+        result = forecasting["forecasts"][field]
+
+        assert result["status"] == "completed"
+        assert len(result["forecasts"]) == expected_steps
+
+
+def test_customer_renewable_forecasting_rejects_invalid_profile(client):
+    response = client.post(
+        "/api/customer/renewable-forecast?horizon_profile=weekly",
+        files={
+            "file": (
+                "renewables.csv",
+                make_renewable_csv(),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 400
+
+
+def test_customer_renewable_forecasting_handles_missing_fields(client):
+    response = client.post(
+        "/api/customer/renewable-forecast",
+        files={
+            "file": (
+                "frequency.csv",
+                (
+                    "timestamp,frequency_hz\n"
+                    + "".join(
+                        f"2026-01-01T00:{i // 60:02d}:{i % 60:02d},50.0\n"
+                        for i in range(100)
+                    )
+                ),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    forecasting = response.json()["forecasting"]
+
+    assert forecasting["status"] == "no_renewable_fields"
+    assert forecasting["completed_fields"] == []
+
+    assert forecasting["forecasts"]["solar_kw"]["status"] == (
+        "missing_solar_kw_field"
+    )
+    assert forecasting["forecasts"]["wind_kw"]["status"] == (
+        "missing_wind_kw_field"
+    )
+
+
+def test_customer_renewable_forecasting_advertised_by_health(client):
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+
+    capabilities = response.json()["customer_ingestion"]
+
+    assert capabilities["renewable_forecasting"] is True
+    assert capabilities["renewable_forecasting_fields"] == [
+        "solar_kw",
+        "wind_kw",
+    ]
+    assert capabilities["renewable_forecasting_horizons"] == [
+        "short",
+        "medium",
+        "long",
+    ]

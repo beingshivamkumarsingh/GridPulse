@@ -48,6 +48,8 @@ from backend.forecasting.engine import forecast_customer_dataset
 
 from backend.forecasting.load import forecast_customer_load
 
+from backend.forecasting.renewable import forecast_customer_renewables
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -93,7 +95,8 @@ app = FastAPI(
         "Predictive grid intelligence platform with "
         "customer dataset ingestion, data quality diagnostics, "
         "electrical anomaly screening, transformer health "
-        "analytics, and dedicated customer load forecasting."
+        "analytics, dedicated customer load forecasting, "
+        "and renewable energy forecasting."
     ),
     lifespan=lifespan,
 )
@@ -136,6 +139,16 @@ def health():
             "transformer_health_analytics": True,
             "load_forecasting": True,
             "load_forecasting_horizons": [
+                "short",
+                "medium",
+                "long",
+            ],
+            "renewable_forecasting": True,
+            "renewable_forecasting_fields": [
+                "solar_kw",
+                "wind_kw",
+            ],
+            "renewable_forecasting_horizons": [
                 "short",
                 "medium",
                 "long",
@@ -523,6 +536,91 @@ async def forecast_customer_load_upload(
             detail=(
                 "An unexpected error occurred during "
                 "customer load forecasting."
+            ),
+        ) from exc
+
+    finally:
+        await file.close()
+
+
+# ---------------------------------------------------------
+# CUSTOMER-SPECIFIC RENEWABLE ENERGY FORECASTING
+# ---------------------------------------------------------
+
+@app.post("/api/customer/renewable-forecast")
+async def forecast_customer_renewable_upload(
+    file: UploadFile = File(...),
+    horizon_profile: str = "short",
+):
+    """
+    Generate independent customer-specific solar and wind forecasts.
+
+    Supported profiles: short, medium, long.
+
+    Solar and wind are evaluated independently.
+    Processing is in memory only. Existing models, NESO data,
+    and simulator data are never modified or retrained.
+    """
+
+    if not file.filename:
+        raise HTTPException(
+            status_code=400,
+            detail="A filename is required.",
+        )
+
+    try:
+        content = await file.read(MAX_UPLOAD_BYTES + 1)
+
+        dataset = parse_uploaded_file(
+            filename=file.filename,
+            content=content,
+        )
+
+        result = forecast_customer_renewables(
+            dataframe=dataset.dataframe,
+            detected_fields=dataset.detected_fields,
+            horizon_profile=horizon_profile,
+        )
+
+        return {
+            "status": result["status"],
+            "message": (
+                "Customer-specific renewable forecasting completed."
+                if result["status"] == "completed"
+                else (
+                    "Customer dataset is not eligible for renewable "
+                    "forecasting."
+                )
+            ),
+            "dataset": dataset.metadata,
+            "forecasting": result,
+            "processing": {
+                "storage": "in_memory",
+                "permanently_saved": False,
+                "neso_data_modified": False,
+                "models_modified": False,
+                "automatic_retraining": False,
+            },
+        }
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    except IngestionError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "An unexpected error occurred during "
+                "customer renewable forecasting."
             ),
         ) from exc
 
