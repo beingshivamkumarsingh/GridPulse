@@ -47,7 +47,7 @@
     </article>
   </section>
   <section class="panel">
-    <div class="panel-head"><div><div class="eyebrow">PERSISTENT EVENT STORE</div><h3>Breaker incident history</h3></div><span class="pill">SQLITE · LATEST 12</span></div>
+    <div class="panel-head"><div><div class="eyebrow">PERSISTENT EVENT STORE</div><h3>Breaker incident history</h3></div><span class="pill">DATABASE · LATEST 12</span></div>
     <div class="table-wrap"><table><thead><tr><th>Timestamp</th><th>Event</th><th>Reason</th><th>Frequency</th><th>Predicted floor</th><th>Scenario</th></tr></thead><tbody id="events"><tr><td colspan="6">Waiting for telemetry…</td></tr></tbody></table></div>
   </section>
   <section class="panel historical-panel" id="historicalEvaluation">
@@ -125,6 +125,32 @@
       forecasts, and preliminary transformer telemetry analysis.
       Customer analysis is isolated from the live simulator and NESO data.
     </p>
+
+    <div id="customerAuthPanel" class="customer-auth-panel">
+      <h4>Customer sign in</h4>
+      <p>Sign in to access customer dataset analysis.</p>
+      <form id="customerLoginForm" class="customer-login-form">
+        <div>
+          <label for="customerLoginEmail">EMAIL</label>
+          <input id="customerLoginEmail" name="email" type="email"
+                 autocomplete="username" maxlength="254" required>
+        </div>
+        <div>
+          <label for="customerLoginPassword">PASSWORD</label>
+          <input id="customerLoginPassword" name="password" type="password"
+                 autocomplete="current-password" required>
+        </div>
+        <button id="customerLoginButton" type="submit">Sign in</button>
+      </form>
+      <div id="customerAuthStatus" class="customer-auth-status"
+           role="status" aria-live="polite">Sign in to continue.</div>
+    </div>
+
+    <div id="customerProtectedContent" hidden>
+      <div class="customer-authenticated-bar">
+        <span id="customerSignedInUser"></span>
+        <button id="customerLogoutButton" type="button">Sign out</button>
+      </div>
 
     <form id="customerUploadForm" class="customer-upload-form">
       <div class="customer-file-field">
@@ -241,6 +267,7 @@
         <h4>Interpretation and limitations</h4>
         <ul id="customerLimitations"></ul>
       </div>
+    </div>
     </div>
   </section>
 

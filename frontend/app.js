@@ -136,6 +136,113 @@ poll();setInterval(poll,1000);
   const statusBox = document.getElementById("customerAnalysisStatus");
   const results = document.getElementById("customerAnalysisResults");
 
+  const authPanel = document.getElementById("customerAuthPanel");
+  const loginForm = document.getElementById("customerLoginForm");
+  const loginEmail = document.getElementById("customerLoginEmail");
+  const loginPassword = document.getElementById("customerLoginPassword");
+  const loginButton = document.getElementById("customerLoginButton");
+  const authStatus = document.getElementById("customerAuthStatus");
+  const protectedContent = document.getElementById("customerProtectedContent");
+  const signedInUser = document.getElementById("customerSignedInUser");
+  const logoutButton = document.getElementById("customerLogoutButton");
+  let accessToken = null;
+
+  function clearAuthentication(message = "Sign in to continue.") {
+    accessToken = null;
+    protectedContent.hidden = true;
+    authPanel.hidden = false;
+    results.hidden = true;
+    loginForm.reset();
+    form.reset();
+    fileName.textContent = "No dataset selected.";
+    authStatus.textContent = message;
+    authStatus.dataset.status =
+      message === "Sign in to continue." ? "" : "error";
+  }
+
+  function setAuthenticated(user) {
+    authPanel.hidden = true;
+    protectedContent.hidden = false;
+    signedInUser.textContent = `Signed in as ${user.email}`;
+    authStatus.textContent = "";
+  }
+
+  async function readAuthResponse(response) {
+    const text = await response.text();
+    try {
+      return text ? JSON.parse(text) : {};
+    } catch {
+      throw new Error("The server returned an invalid authentication response.");
+    }
+  }
+
+  loginForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    loginButton.disabled = true;
+    loginButton.textContent = "Signing in...";
+    authStatus.textContent = "Verifying your account...";
+    authStatus.dataset.status = "loading";
+
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: loginEmail.value.trim(),
+          password: loginPassword.value
+        })
+      });
+      const payload = await readAuthResponse(response);
+      if (!response.ok) {
+        throw new Error(typeof payload.detail === "string"
+          ? payload.detail : "Sign in failed. Check your credentials.");
+      }
+
+      const candidate = payload.access_token;
+      if (typeof candidate !== "string" || !candidate) {
+        throw new Error("The sign-in response did not include an access token.");
+      }
+
+      const meResponse = await fetch("/api/auth/me", {
+        headers: { Authorization: `Bearer ${candidate}` }
+      });
+      const me = await readAuthResponse(meResponse);
+      if (!meResponse.ok || !me.user || !me.user.email) {
+        throw new Error("Your session could not be verified. Please sign in again.");
+      }
+
+      accessToken = candidate;
+      loginPassword.value = "";
+      setAuthenticated(me.user);
+    } catch (error) {
+      accessToken = null;
+      authStatus.textContent = error?.message || "Sign in failed.";
+      authStatus.dataset.status = "error";
+    } finally {
+      loginButton.disabled = false;
+      loginButton.textContent = "Sign in";
+    }
+  });
+
+  logoutButton.addEventListener("click", async () => {
+    const token = accessToken;
+    try {
+      if (token) {
+        await fetch("/api/auth/logout", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` }
+        });
+      }
+    } catch {
+      // Clear local access even when the server is unreachable.
+    } finally {
+      clearAuthentication("You have signed out. Sign in to continue.");
+    }
+  });
+
+  clearAuthentication();
+
+
   const moduleIds = {
     data_quality: "customerQuality",
     anomaly_detection: "customerAnomalies",
@@ -643,9 +750,17 @@ poll();setInterval(poll,1000);
         `/api/customer/analyze?horizon_profile=${encodeURIComponent(horizon)}`,
         {
           method: "POST",
+          headers: accessToken
+            ? { Authorization: `Bearer ${accessToken}` }
+            : {},
           body: formData
         }
       );
+
+      if (response.status === 401) {
+        clearAuthentication("Your session has expired. Please sign in again.");
+        throw new Error("Authentication required. Please sign in again.");
+      }
 
       const responseText = await response.text();
       let payload;

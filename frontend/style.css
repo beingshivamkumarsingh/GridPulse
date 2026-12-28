@@ -256,6 +256,102 @@ footer { text-align:center; color:#71859a; font:9px 'DM Mono',monospace; line-he
   margin: 12px 0 22px;
 }
 
+.customer-auth-panel {
+  margin: 16px 0;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.customer-auth-panel h4 { margin: 0 0 7px; }
+.customer-auth-panel p {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.customer-login-form {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto;
+  align-items: end;
+  gap: 14px;
+}
+
+.customer-login-form label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.customer-login-form input {
+  width: 100%;
+  min-height: 43px;
+  padding: 10px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font: inherit;
+}
+
+.customer-login-form button,
+.customer-authenticated-bar button {
+  min-height: 43px;
+  padding: 0 18px;
+  color: #07131a;
+  background: var(--cyan);
+  border: 1px solid var(--cyan);
+  border-radius: 7px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.customer-login-form button:disabled { opacity: 0.55; cursor: wait; }
+
+.customer-auth-status {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.customer-auth-status[data-status="error"] { color: var(--red); }
+
+.customer-authenticated-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 12px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.customer-authenticated-bar span {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.customer-authenticated-bar button { min-height: 35px; }
+
+#customerAuthPanel[hidden],
+#customerProtectedContent[hidden] { display: none !important; }
+
+@media (max-width: 760px) {
+  .customer-login-form { grid-template-columns: 1fr; }
+  .customer-authenticated-bar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
 .customer-upload-form {
   display: grid;
   grid-template-columns: minmax(220px, 1fr) minmax(180px, 0.45fr) auto;

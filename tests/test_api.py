@@ -107,6 +107,7 @@ def test_reset_endpoint(client):
 
 
 def test_customer_forecasting_endpoint(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/forecast",
         files={
@@ -116,6 +117,7 @@ def test_customer_forecasting_endpoint(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -138,6 +140,7 @@ def test_customer_forecasting_endpoint(client):
 
 
 def test_customer_forecasting_insufficient_history(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/forecast",
         files={
@@ -147,6 +150,7 @@ def test_customer_forecasting_insufficient_history(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -159,6 +163,7 @@ def test_customer_forecasting_insufficient_history(client):
 
 
 def test_customer_forecasting_rejects_invalid_csv(client):
+    headers = create_test_user(client)
     invalid_csv = (
         b"timestamp,frequency_hz\n"
         b"not-a-valid-timestamp,50.0\n"
@@ -174,6 +179,7 @@ def test_customer_forecasting_rejects_invalid_csv(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -186,6 +192,7 @@ def test_customer_forecasting_rejects_invalid_csv(client):
 
 
 def test_customer_forecasting_preserves_model_safety(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/forecast",
         files={
@@ -195,6 +202,7 @@ def test_customer_forecasting_preserves_model_safety(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -247,6 +255,7 @@ def make_transformer_csv():
 
 
 def test_customer_transformer_health_endpoint(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/transformer-health",
         files={
@@ -256,6 +265,7 @@ def test_customer_transformer_health_endpoint(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -280,6 +290,7 @@ def test_customer_transformer_health_endpoint(client):
 
 
 def test_customer_transformer_health_preserves_model_safety(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/transformer-health",
         files={
@@ -289,6 +300,7 @@ def test_customer_transformer_health_preserves_model_safety(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -309,6 +321,7 @@ def test_customer_transformer_health_preserves_model_safety(client):
 
 
 def test_customer_transformer_health_rejects_generic_temperature(client):
+    headers = create_test_user(client)
     dataframe = pd.DataFrame({
         "transformer_id": ["T1", "T1", "T1"],
         "temperature_c": [55, 56, 57],
@@ -323,6 +336,7 @@ def test_customer_transformer_health_rejects_generic_temperature(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -337,6 +351,7 @@ def test_customer_transformer_health_rejects_generic_temperature(client):
 
 
 def test_customer_transformer_health_handles_missing_ids(client):
+    headers = create_test_user(client)
     dataframe = pd.DataFrame({
         "transformer_id": [None, None, None],
         "oil_temperature_c": [55, 56, 57],
@@ -352,6 +367,7 @@ def test_customer_transformer_health_handles_missing_ids(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -378,6 +394,7 @@ def test_health_endpoint_advertises_transformer_analytics(client):
 # ---------------------------------------------------------
 
 def test_customer_load_forecasting_short_horizon(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/load-forecast",
         files={
@@ -393,6 +410,7 @@ def test_customer_load_forecasting_short_horizon(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -409,6 +427,7 @@ def test_customer_load_forecasting_short_horizon(client):
 
 
 def test_customer_load_forecasting_medium_horizon(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/load-forecast?horizon_profile=medium",
         files={
@@ -424,6 +443,7 @@ def test_customer_load_forecasting_medium_horizon(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -436,6 +456,7 @@ def test_customer_load_forecasting_medium_horizon(client):
 
 
 def test_customer_load_forecasting_long_horizon(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/load-forecast?horizon_profile=long",
         files={
@@ -451,6 +472,7 @@ def test_customer_load_forecasting_long_horizon(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -463,6 +485,7 @@ def test_customer_load_forecasting_long_horizon(client):
 
 
 def test_customer_load_forecasting_rejects_invalid_profile(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/load-forecast?horizon_profile=weekly",
         files={
@@ -472,12 +495,14 @@ def test_customer_load_forecasting_rejects_invalid_profile(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 400
 
 
 def test_customer_load_forecasting_rejects_missing_load_column(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/load-forecast",
         files={
@@ -493,6 +518,7 @@ def test_customer_load_forecasting_rejects_missing_load_column(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -543,6 +569,7 @@ def make_unified_customer_csv(rows=120):
 
 
 def test_unified_customer_analysis_endpoint(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/analyze",
         files={
@@ -552,6 +579,7 @@ def test_unified_customer_analysis_endpoint(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -589,6 +617,7 @@ def test_unified_customer_analysis_endpoint(client):
 
 
 def test_unified_customer_analysis_skips_unavailable_modules(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/analyze",
         files={
@@ -598,6 +627,7 @@ def test_unified_customer_analysis_skips_unavailable_modules(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -619,6 +649,7 @@ def test_unified_customer_analysis_skips_unavailable_modules(client):
 
 
 def test_unified_customer_analysis_invalid_horizon_is_isolated(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/analyze?horizon_profile=weekly",
         files={
@@ -628,6 +659,7 @@ def test_unified_customer_analysis_invalid_horizon_is_isolated(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -645,6 +677,7 @@ def test_unified_customer_analysis_invalid_horizon_is_isolated(client):
 
 
 def test_unified_customer_analysis_preserves_processing_safety(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/analyze",
         files={
@@ -654,6 +687,7 @@ def test_unified_customer_analysis_preserves_processing_safety(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -669,6 +703,7 @@ def test_unified_customer_analysis_preserves_processing_safety(client):
 
 
 def test_unified_customer_analysis_rejects_unsupported_file(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/analyze",
         files={
@@ -678,6 +713,7 @@ def test_unified_customer_analysis_rejects_unsupported_file(client):
                 "application/octet-stream",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 400
@@ -729,6 +765,7 @@ def make_renewable_csv(
 
 
 def test_customer_renewable_forecasting_solar_only(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/renewable-forecast",
         files={
@@ -741,6 +778,7 @@ def test_customer_renewable_forecasting_solar_only(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -767,6 +805,7 @@ def test_customer_renewable_forecasting_solar_only(client):
 
 
 def test_customer_renewable_forecasting_wind_only(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/renewable-forecast",
         files={
@@ -779,6 +818,7 @@ def test_customer_renewable_forecasting_wind_only(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -805,6 +845,7 @@ def test_customer_renewable_forecasting_wind_only(client):
 
 
 def test_customer_renewable_forecasting_both_fields(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/renewable-forecast",
         files={
@@ -814,6 +855,7 @@ def test_customer_renewable_forecasting_both_fields(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -855,6 +897,7 @@ def test_customer_renewable_forecasting_horizon_profiles(
     profile,
     expected_steps,
 ):
+    headers = create_test_user(client)
     response = client.post(
         f"/api/customer/renewable-forecast?horizon_profile={profile}",
         files={
@@ -864,6 +907,7 @@ def test_customer_renewable_forecasting_horizon_profiles(
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -881,6 +925,7 @@ def test_customer_renewable_forecasting_horizon_profiles(
 
 
 def test_customer_renewable_forecasting_rejects_invalid_profile(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/renewable-forecast?horizon_profile=weekly",
         files={
@@ -890,12 +935,14 @@ def test_customer_renewable_forecasting_rejects_invalid_profile(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 400
 
 
 def test_customer_renewable_forecasting_handles_missing_fields(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/renewable-forecast",
         files={
@@ -911,6 +958,7 @@ def test_customer_renewable_forecasting_handles_missing_fields(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -963,6 +1011,23 @@ def create_test_user(client, email="alpha@example.com"):
     assert response.status_code == 201, response.text
     token = response.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
+
+
+def test_customer_analysis_routes_require_authentication(client):
+    file = ("customer.csv", make_customer_csv(), "text/csv")
+    routes = [
+        "/api/customer/upload",
+        "/api/customer/forecast",
+        "/api/customer/load-forecast",
+        "/api/customer/renewable-forecast",
+        "/api/customer/transformer-health",
+        "/api/customer/analyze",
+    ]
+
+    for route in routes:
+        response = client.post(route, files={"file": file})
+        assert response.status_code == 401, (route, response.text)
+
 
 
 def create_test_workspace(
@@ -1373,6 +1438,7 @@ def test_workspace_analysis_rejects_invalid_csv(client):
 
 
 def test_existing_customer_analysis_remains_in_memory(client):
+    headers = create_test_user(client)
     response = client.post(
         "/api/customer/analyze",
         files={
@@ -1382,6 +1448,7 @@ def test_existing_customer_analysis_remains_in_memory(client):
                 "text/csv",
             )
         },
+        headers=headers,
     )
 
     assert response.status_code == 200

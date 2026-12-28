@@ -319,11 +319,46 @@ def real_data_evaluation():
     return evaluation
 
 
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+class CustomerRegisterRequest(BaseModel):
+    email: str
+    password: str
+
+
+class CustomerLoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+def get_current_customer(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+):
+    """Resolve an authenticated customer from a valid bearer token."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    user = get_user_by_auth_token(credentials.credentials)
+
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired authentication token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return user
+
 # ---------------------------------------------------------
 # CUSTOMER DATA UPLOAD AND ANALYSIS
 # ---------------------------------------------------------
 
-@app.post("/api/customer/upload")
+@app.post("/api/customer/upload", dependencies=[Depends(get_current_customer)])
 async def upload_customer_dataset(
     file: UploadFile = File(...),
 ):
@@ -436,7 +471,7 @@ async def upload_customer_dataset(
 # CUSTOMER-SPECIFIC FORECASTING
 # ---------------------------------------------------------
 
-@app.post("/api/customer/forecast")
+@app.post("/api/customer/forecast", dependencies=[Depends(get_current_customer)])
 async def forecast_customer_upload(
     file: UploadFile = File(...),
 ):
@@ -507,7 +542,7 @@ async def forecast_customer_upload(
 # CUSTOMER-SPECIFIC LOAD FORECASTING
 # ---------------------------------------------------------
 
-@app.post("/api/customer/load-forecast")
+@app.post("/api/customer/load-forecast", dependencies=[Depends(get_current_customer)])
 async def forecast_customer_load_upload(
     file: UploadFile = File(...),
     horizon_profile: str = "short",
@@ -588,7 +623,7 @@ async def forecast_customer_load_upload(
 # CUSTOMER-SPECIFIC RENEWABLE ENERGY FORECASTING
 # ---------------------------------------------------------
 
-@app.post("/api/customer/renewable-forecast")
+@app.post("/api/customer/renewable-forecast", dependencies=[Depends(get_current_customer)])
 async def forecast_customer_renewable_upload(
     file: UploadFile = File(...),
     horizon_profile: str = "short",
@@ -673,7 +708,7 @@ async def forecast_customer_renewable_upload(
 # CUSTOMER-SPECIFIC TRANSFORMER HEALTH ANALYTICS
 # ---------------------------------------------------------
 
-@app.post("/api/customer/transformer-health")
+@app.post("/api/customer/transformer-health", dependencies=[Depends(get_current_customer)])
 async def analyze_customer_transformer_health(
     file: UploadFile = File(...),
 ):
@@ -753,7 +788,7 @@ async def analyze_customer_transformer_health(
 # UNIFIED CUSTOMER GRID INTELLIGENCE
 # ---------------------------------------------------------
 
-@app.post("/api/customer/analyze")
+@app.post("/api/customer/analyze", dependencies=[Depends(get_current_customer)])
 async def analyze_customer_upload(
     file: UploadFile = File(...),
     horizon_profile: str = "short",
@@ -844,42 +879,6 @@ async def analyze_customer_upload(
 # ---------------------------------------------------------
 # CUSTOMER AUTHENTICATION
 # ---------------------------------------------------------
-
-bearer_scheme = HTTPBearer(auto_error=False)
-
-
-class CustomerRegisterRequest(BaseModel):
-    email: str
-    password: str
-
-
-class CustomerLoginRequest(BaseModel):
-    email: str
-    password: str
-
-
-def get_current_customer(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-):
-    """Resolve an authenticated customer from a valid bearer token."""
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise HTTPException(
-            status_code=401,
-            detail="Authentication required.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    user = get_user_by_auth_token(credentials.credentials)
-
-    if user is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid or expired authentication token.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    return user
-
 
 @app.post("/api/auth/register", status_code=201)
 def api_register_customer(request: CustomerRegisterRequest):
