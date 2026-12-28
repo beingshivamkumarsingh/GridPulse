@@ -44,6 +44,8 @@ from backend.database import (
     revoke_auth_token,
 )
 
+from backend.db_adapter import dispose_engine
+
 from backend.simulator import VirtualSmartMeter, VALID_SCENARIOS
 from backend.ml_engine import MLEngine
 from backend.protection_relay import ProtectionRelay
@@ -98,18 +100,22 @@ engine = None
 async def lifespan(app: FastAPI):
     global engine
 
-    init_db()
+    try:
+        init_db()
 
-    if not all(path.exists() for path in MODEL_FILES):
-        subprocess.run(
-            [sys.executable, str(ROOT / "backend/train.py")],
-            cwd=ROOT,
-            check=True,
-        )
+        if not all(path.exists() for path in MODEL_FILES):
+            subprocess.run(
+                [sys.executable, str(ROOT / "backend/train.py")],
+                cwd=ROOT,
+                check=True,
+            )
 
-    engine = MLEngine()
+        engine = MLEngine()
 
-    yield
+        yield
+
+    finally:
+        dispose_engine()
 
 
 app = FastAPI(
@@ -148,11 +154,19 @@ def index():
 
 @app.get("/api/health")
 def health():
+    if engine is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Service not ready.",
+        )
+
+    # Verify database connectivity without exposing internal row counts.
+    counts()
+
     return {
         "status": "ok",
         "service": "GridPulse",
         "version": "2.0.0",
-        "database": counts(),
         "models_loaded": engine is not None,
         "customer_ingestion": {
             "enabled": True,
@@ -828,12 +842,8 @@ async def analyze_customer_upload(
 
 
 # ---------------------------------------------------------
-# WORKSPACE API ? PHASE 11
+# CUSTOMER AUTHENTICATION
 # ---------------------------------------------------------
-
-# ---------------------------------------------------------------------
-# Customer authentication
-# ---------------------------------------------------------------------
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -946,6 +956,10 @@ def api_logout_customer(
 
     return {"status": "logged_out"}
 
+
+# ---------------------------------------------------------
+# CUSTOMER WORKSPACES
+# ---------------------------------------------------------
 
 class WorkspaceCreateRequest(BaseModel):
     name: str

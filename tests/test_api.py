@@ -53,6 +53,7 @@ def test_health_endpoint(client):
     assert data["status"] == "ok"
     assert data["service"] == "GridPulse"
     assert data["models_loaded"] is True
+    assert "database" not in data
 
 
 def test_historical_evaluation_endpoint(client):

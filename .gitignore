@@ -13,3 +13,6 @@ backend/*.db
 # Real-world datasets - keep large raw files out of Git
 data/raw/*
 data/processed/*
+
+# Temporary Phase 13 recovery backup
+/backend/database.py.phase13-backup
