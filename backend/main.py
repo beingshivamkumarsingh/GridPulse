@@ -36,6 +36,10 @@ from backend.ingestion.parser import (
 
 from backend.diagnostics.quality import assess_data_quality
 
+from backend.diagnostics.anomaly import (
+    detect_customer_anomalies,
+)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -79,7 +83,8 @@ app = FastAPI(
     version="2.0.0",
     description=(
         "Predictive grid intelligence platform with "
-        "customer dataset ingestion and analysis."
+        "customer dataset ingestion, data quality diagnostics, "
+        "and electrical anomaly screening."
     ),
     lifespan=lifespan,
 )
@@ -118,6 +123,7 @@ def health():
             "max_upload_size_mb": 20,
             "persistent_upload_storage": False,
             "data_quality_diagnostics": True,
+            "anomaly_detection": True,
         },
     }
 
@@ -306,15 +312,23 @@ async def upload_customer_dataset(
             numeric_summary = {}
 
         # Run customer dataset quality diagnostics.
-        # This analyzes the uploaded DataFrame without modifying it.
         data_quality = assess_data_quality(
+            dataframe,
+            detected_fields=dataset.detected_fields,
+        )
+
+        # Run customer-specific electrical anomaly screening.
+        # This uses no pre-trained simulator or NESO model.
+        anomaly_detection = detect_customer_anomalies(
             dataframe,
             detected_fields=dataset.detected_fields,
         )
 
         return {
             "status": "success",
-            "message": "Customer dataset uploaded and analyzed successfully.",
+            "message": (
+                "Customer dataset uploaded and analyzed successfully."
+            ),
 
             "dataset": dataset.metadata,
 
@@ -328,6 +342,8 @@ async def upload_customer_dataset(
             },
 
             "data_quality": data_quality,
+
+            "anomaly_detection": anomaly_detection,
 
             "preview": preview,
 
@@ -349,7 +365,10 @@ async def upload_customer_dataset(
     except Exception as exc:
         raise HTTPException(
             status_code=500,
-            detail="An unexpected error occurred while processing the dataset.",
+            detail=(
+                "An unexpected error occurred while "
+                "processing the dataset."
+            ),
         ) from exc
 
     finally:
