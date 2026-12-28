@@ -354,3 +354,143 @@ def test_health_endpoint_advertises_transformer_analytics(client):
     capabilities = response.json()["customer_ingestion"]
 
     assert capabilities["transformer_health_analytics"] is True
+
+# ---------------------------------------------------------
+# CUSTOMER LOAD FORECASTING API TESTS
+# ---------------------------------------------------------
+
+def test_customer_load_forecasting_short_horizon(client):
+    response = client.post(
+        "/api/customer/load-forecast",
+        files={
+            "file": (
+                "load.csv",
+                (
+                    "timestamp,load_kw\n"
+                    + "".join(
+                        f"2026-01-01T00:{i // 60:02d}:{i % 60:02d},{100 + i * 0.2}\n"
+                        for i in range(300)
+                    )
+                ),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["status"] == "completed"
+    assert data["forecasting"]["target"] == "load_kw"
+    assert data["forecasting"]["horizon"]["profile"] == "short"
+    assert data["forecasting"]["horizon"]["steps"] == 5
+    assert len(data["forecasting"]["forecasts"]) == 5
+    assert data["processing"]["models_modified"] is False
+    assert data["processing"]["automatic_retraining"] is False
+
+
+def test_customer_load_forecasting_medium_horizon(client):
+    response = client.post(
+        "/api/customer/load-forecast?horizon_profile=medium",
+        files={
+            "file": (
+                "load.csv",
+                (
+                    "timestamp,load_kw\n"
+                    + "".join(
+                        f"2026-01-01T00:{i // 60:02d}:{i % 60:02d},{100 + i * 0.2}\n"
+                        for i in range(300)
+                    )
+                ),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["forecasting"]["horizon"]["profile"] == "medium"
+    assert data["forecasting"]["horizon"]["steps"] == 15
+    assert len(data["forecasting"]["forecasts"]) == 15
+
+
+def test_customer_load_forecasting_long_horizon(client):
+    response = client.post(
+        "/api/customer/load-forecast?horizon_profile=long",
+        files={
+            "file": (
+                "load.csv",
+                (
+                    "timestamp,load_kw\n"
+                    + "".join(
+                        f"2026-01-01T00:{i // 60:02d}:{i % 60:02d},{100 + i * 0.2}\n"
+                        for i in range(300)
+                    )
+                ),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["forecasting"]["horizon"]["profile"] == "long"
+    assert data["forecasting"]["horizon"]["steps"] == 30
+    assert len(data["forecasting"]["forecasts"]) == 30
+
+
+def test_customer_load_forecasting_rejects_invalid_profile(client):
+    response = client.post(
+        "/api/customer/load-forecast?horizon_profile=weekly",
+        files={
+            "file": (
+                "load.csv",
+                "timestamp,load_kw\n2026-01-01T00:00:00,100\n",
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 400
+
+
+def test_customer_load_forecasting_rejects_missing_load_column(client):
+    response = client.post(
+        "/api/customer/load-forecast",
+        files={
+            "file": (
+                "frequency.csv",
+                (
+                    "timestamp,frequency_hz\n"
+                    + "".join(
+                        f"2026-01-01T00:{i // 60:02d}:{i % 60:02d},50.0\n"
+                        for i in range(100)
+                    )
+                ),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["forecasting"]["status"] == "missing_load_field"
+
+
+def test_customer_load_forecasting_advertised_by_health(client):
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+
+    capabilities = response.json()["customer_ingestion"]
+
+    assert capabilities["load_forecasting"] is True
+    assert capabilities["load_forecasting_horizons"] == [
+        "short",
+        "medium",
+        "long",
+    ]

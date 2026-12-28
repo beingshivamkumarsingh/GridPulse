@@ -152,18 +152,33 @@ def _evaluate_methods(
             all_actual.extend(actual_by_lead[method][lead_index])
             all_predicted.extend(predicted_by_lead[method][lead_index])
 
+        residuals_by_lead = [
+            (
+                np.asarray(actual_by_lead[method][lead_index])
+                - np.asarray(predicted_by_lead[method][lead_index])
+            ).tolist()
+            for lead_index in range(horizon_steps)
+        ]
+
+        lead_metrics = []
+
+        for lead_index, residuals in enumerate(residuals_by_lead):
+            errors = np.asarray(residuals, dtype=float)
+
+            lead_metrics.append({
+                "step": lead_index + 1,
+                "mae": float(np.mean(np.abs(errors))),
+                "rmse": float(np.sqrt(np.mean(errors ** 2))),
+                "validation_samples": int(len(errors)),
+            })
+
         results[method] = {
             "metrics": _calculate_metrics(
                 all_actual,
                 all_predicted,
             ),
-            "residuals_by_lead": [
-                (
-                    np.asarray(actual_by_lead[method][lead_index])
-                    - np.asarray(predicted_by_lead[method][lead_index])
-                ).tolist()
-                for lead_index in range(horizon_steps)
-            ],
+            "residuals_by_lead": residuals_by_lead,
+            "lead_metrics": lead_metrics,
         }
 
     return {
@@ -259,6 +274,10 @@ def _forecast_field(
         "validation_origins": evaluation["validation_origins"],
         "validation_metrics": {
             name: result["metrics"]
+            for name, result in method_results.items()
+        },
+        "validation_lead_metrics": {
+            name: result["lead_metrics"]
             for name, result in method_results.items()
         },
         "forecasts": forecasts,

@@ -46,6 +46,8 @@ from backend.diagnostics.transformer import (
 
 from backend.forecasting.engine import forecast_customer_dataset
 
+from backend.forecasting.load import forecast_customer_load
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -90,8 +92,8 @@ app = FastAPI(
     description=(
         "Predictive grid intelligence platform with "
         "customer dataset ingestion, data quality diagnostics, "
-        "electrical anomaly screening, and transformer "
-        "health analytics."
+        "electrical anomaly screening, transformer health "
+        "analytics, and dedicated customer load forecasting."
     ),
     lifespan=lifespan,
 )
@@ -132,6 +134,12 @@ def health():
             "data_quality_diagnostics": True,
             "anomaly_detection": True,
             "transformer_health_analytics": True,
+            "load_forecasting": True,
+            "load_forecasting_horizons": [
+                "short",
+                "medium",
+                "long",
+            ],
         },
     }
 
@@ -434,6 +442,87 @@ async def forecast_customer_upload(
             detail=(
                 "An unexpected error occurred during "
                 "customer forecasting."
+            ),
+        ) from exc
+
+    finally:
+        await file.close()
+
+
+# ---------------------------------------------------------
+# CUSTOMER-SPECIFIC LOAD FORECASTING
+# ---------------------------------------------------------
+
+@app.post("/api/customer/load-forecast")
+async def forecast_customer_load_upload(
+    file: UploadFile = File(...),
+    horizon_profile: str = "short",
+):
+    """
+    Generate a dedicated customer-specific electrical load forecast.
+
+    Supported profiles: short, medium, long.
+
+    Processing is in memory only. Existing models, NESO data,
+    and simulator data are never modified or retrained.
+    """
+
+    if not file.filename:
+        raise HTTPException(
+            status_code=400,
+            detail="A filename is required.",
+        )
+
+    try:
+        content = await file.read(MAX_UPLOAD_BYTES + 1)
+
+        dataset = parse_uploaded_file(
+            filename=file.filename,
+            content=content,
+        )
+
+        result = forecast_customer_load(
+            dataframe=dataset.dataframe,
+            detected_fields=dataset.detected_fields,
+            horizon_profile=horizon_profile,
+        )
+
+        return {
+            "status": result["status"],
+            "message": (
+                "Customer-specific load forecasting completed."
+                if result["status"] == "completed"
+                else "Customer dataset is not eligible for load forecasting."
+            ),
+            "dataset": dataset.metadata,
+            "forecasting": result,
+            "processing": {
+                "storage": "in_memory",
+                "permanently_saved": False,
+                "neso_data_modified": False,
+                "models_modified": False,
+                "automatic_retraining": False,
+            },
+        }
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    except IngestionError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "An unexpected error occurred during "
+                "customer load forecasting."
             ),
         ) from exc
 
