@@ -1,85 +1,223 @@
+
 from __future__ import annotations
+
+import json
+import subprocess
+import sys
+
 from collections import deque
-from pathlib import Path
 from contextlib import asynccontextmanager
-import subprocess, sys
-from fastapi import FastAPI, HTTPException
+from pathlib import Path
+
+import pandas as pd
+
+from fastapi import FastAPI, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from backend.database import init_db, log_telemetry, log_breaker_event, recent_events, counts
+
+from backend.database import (
+    init_db,
+    log_telemetry,
+    log_breaker_event,
+    recent_events,
+    counts,
+)
+
 from backend.simulator import VirtualSmartMeter, VALID_SCENARIOS
 from backend.ml_engine import MLEngine
 from backend.protection_relay import ProtectionRelay
 
+from backend.ingestion.parser import (
+    parse_uploaded_file,
+    IngestionError,
+    MAX_UPLOAD_BYTES,
+)
+
+
 ROOT = Path(__file__).resolve().parents[1]
-MODEL_FILES = [ROOT/"models/isolation_forest.joblib", ROOT/"models/frequency_forecaster.joblib", ROOT/"models/conformal.json"]
+
+MODEL_FILES = [
+    ROOT / "models/isolation_forest.joblib",
+    ROOT / "models/frequency_forecaster.joblib",
+    ROOT / "models/conformal.json",
+]
+
 history = deque(maxlen=60)
 meter = VirtualSmartMeter()
 relay = ProtectionRelay()
+
 engine = None
+
+
+# ---------------------------------------------------------
+# APPLICATION LIFECYCLE
+# ---------------------------------------------------------
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global engine
+
     init_db()
-    if not all(p.exists() for p in MODEL_FILES):
-        subprocess.run([sys.executable, str(ROOT/"backend/train.py")], cwd=ROOT, check=True)
+
+    if not all(path.exists() for path in MODEL_FILES):
+        subprocess.run(
+            [sys.executable, str(ROOT / "backend/train.py")],
+            cwd=ROOT,
+            check=True,
+        )
+
     engine = MLEngine()
+
     yield
 
-app = FastAPI(title="GridPulse", version="1.0.0", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=ROOT/"frontend"), name="static")
+
+app = FastAPI(
+    title="GridPulse",
+    version="2.0.0",
+    description=(
+        "Predictive grid intelligence platform with "
+        "customer dataset ingestion and analysis."
+    ),
+    lifespan=lifespan,
+)
+
+app.mount(
+    "/static",
+    StaticFiles(directory=ROOT / "frontend"),
+    name="static",
+)
+
+
+# ---------------------------------------------------------
+# FRONTEND
+# ---------------------------------------------------------
 
 @app.get("/")
 def index():
-    return FileResponse(ROOT/"frontend/index.html")
+    return FileResponse(ROOT / "frontend/index.html")
+
+
+# ---------------------------------------------------------
+# HEALTH
+# ---------------------------------------------------------
 
 @app.get("/api/health")
 def health():
-    return {"status":"ok","service":"GridPulse","database":counts(),"models_loaded":engine is not None}
+    return {
+        "status": "ok",
+        "service": "GridPulse",
+        "version": "2.0.0",
+        "database": counts(),
+        "models_loaded": engine is not None,
+        "customer_ingestion": {
+            "enabled": True,
+            "supported_formats": ["csv", "xlsx", "json"],
+            "max_upload_size_mb": 20,
+            "persistent_upload_storage": False,
+        },
+    }
+
+
+# ---------------------------------------------------------
+# LIVE GRID SIMULATION
+# ---------------------------------------------------------
 
 @app.get("/api/tick")
 def tick():
     if engine is None:
-        raise HTTPException(503,"Models are initializing")
+        raise HTTPException(
+            status_code=503,
+            detail="Models are initializing.",
+        )
+
     raw = meter.next_tick()
+
     history.append(raw)
-    # Keep a minimum warm-up history; causal feature extractor handles short windows.
+
     inference = engine.predict(list(history))
+
     tripped, reason = relay.evaluate(inference)
-    row = {**raw, **inference, "rocof_hz_s":0.0, "breaker_state":relay.state, "scenario":meter.scenario}
+
+    row = {
+        **raw,
+        **inference,
+        "rocof_hz_s": 0.0,
+        "breaker_state": relay.state,
+        "scenario": meter.scenario,
+    }
+
     if len(history) >= 2:
-        row["rocof_hz_s"] = round(raw["frequency_hz"]-history[-2]["frequency_hz"],5)
+        row["rocof_hz_s"] = round(
+            raw["frequency_hz"] - history[-2]["frequency_hz"],
+            5,
+        )
+
     log_telemetry(row)
+
     if tripped:
-        log_breaker_event("TRIP_TO_ISLANDED", reason, row)
-    return {**row, "relay_reason":reason, "recent_events":recent_events(12),
-            "conformal_confidence":engine.calibration["confidence"]}
+        log_breaker_event(
+            "TRIP_TO_ISLANDED",
+            reason,
+            row,
+        )
+
+    return {
+        **row,
+        "relay_reason": reason,
+        "recent_events": recent_events(12),
+        "conformal_confidence": engine.calibration["confidence"],
+    }
+
+
+# ---------------------------------------------------------
+# SCENARIO MANAGEMENT
+# ---------------------------------------------------------
 
 class ScenarioRequest(BaseModel):
     mode: str
 
+
 @app.post("/api/scenario/{mode}")
 def scenario(mode: str):
     if mode not in VALID_SCENARIOS:
-        raise HTTPException(400, f"Invalid mode. Choose from {sorted(VALID_SCENARIOS)}")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid mode. Choose from {sorted(VALID_SCENARIOS)}",
+        )
+
     meter.set_scenario(mode)
-    return {"scenario":meter.scenario,"status":"updated"}
+
+    return {
+        "scenario": meter.scenario,
+        "status": "updated",
+    }
+
+
+# ---------------------------------------------------------
+# SIMULATOR RESET
+# ---------------------------------------------------------
 
 @app.post("/api/reset")
 def reset():
     meter.reset()
     relay.reset()
     history.clear()
-    return {"status":"reset","breaker_state":relay.state,"scenario":meter.scenario}
+
+    return {
+        "status": "reset",
+        "breaker_state": relay.state,
+        "scenario": meter.scenario,
+    }
 
 
+# ---------------------------------------------------------
+# HISTORICAL NESO EVALUATION
+# ---------------------------------------------------------
 
 @app.get("/api/real-data/evaluation")
 def real_data_evaluation():
     """Return precomputed evaluation metrics for historical NESO data."""
-    import json
 
     evaluation_file = ROOT / "models" / "neso" / "evaluation.json"
 
@@ -92,6 +230,7 @@ def real_data_evaluation():
     try:
         with evaluation_file.open("r", encoding="utf-8") as file:
             evaluation = json.load(file)
+
     except (OSError, json.JSONDecodeError) as exc:
         raise HTTPException(
             status_code=500,
@@ -99,3 +238,103 @@ def real_data_evaluation():
         ) from exc
 
     return evaluation
+
+
+# ---------------------------------------------------------
+# CUSTOMER DATA UPLOAD AND ANALYSIS
+# ---------------------------------------------------------
+
+@app.post("/api/customer/upload")
+async def upload_customer_dataset(
+    file: UploadFile = File(...),
+):
+    """
+    Upload and analyze an individual customer dataset.
+
+    Processing is in memory only.
+
+    This endpoint does not:
+    - Save customer files permanently.
+    - Modify NESO datasets.
+    - Modify existing trained models.
+    - Trigger automatic model retraining.
+    """
+
+    if not file.filename:
+        raise HTTPException(
+            status_code=400,
+            detail="A filename is required.",
+        )
+
+    try:
+        # Read at most 20 MB + 1 byte to enforce the limit.
+        content = await file.read(MAX_UPLOAD_BYTES + 1)
+
+        # Parse and validate the uploaded dataset.
+        dataset = parse_uploaded_file(
+            filename=file.filename,
+            content=content,
+        )
+
+        dataframe = dataset.dataframe
+
+        # Generate a maximum 10-row preview.
+        preview_json = dataframe.head(10).to_json(
+            orient="records",
+            date_format="iso",
+        )
+
+        preview = json.loads(preview_json)
+
+        # Select numeric columns for descriptive statistics.
+        numeric_dataframe = dataframe.select_dtypes(
+            include="number",
+        )
+
+        if not numeric_dataframe.empty:
+            statistics_json = numeric_dataframe.describe().round(4).to_json()
+
+            numeric_summary = json.loads(statistics_json)
+        else:
+            numeric_summary = {}
+
+        return {
+            "status": "success",
+            "message": "Customer dataset uploaded and analyzed successfully.",
+
+            "dataset": dataset.metadata,
+
+            "analysis": {
+                "dataset_type": dataset.dataset_type,
+                "detected_fields": dataset.detected_fields,
+                "numeric_columns": list(
+                    numeric_dataframe.columns
+                ),
+                "numeric_summary": numeric_summary,
+            },
+
+            "preview": preview,
+
+            "processing": {
+                "storage": "in_memory",
+                "permanently_saved": False,
+                "neso_data_modified": False,
+                "models_modified": False,
+                "automatic_retraining": False,
+            },
+        }
+
+    except IngestionError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred while processing the dataset.",
+        ) from exc
+
+    finally:
+        await file.close()
