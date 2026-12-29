@@ -996,7 +996,6 @@ def test_customer_renewable_forecasting_advertised_by_health(client):
 
 
 # ---------------------------------------------------------
-# ---------------------------------------------------------
 # CUSTOMER WORKSPACE API TESTS - AUTHENTICATED OWNERSHIP
 # ---------------------------------------------------------
 
@@ -1027,7 +1026,6 @@ def test_customer_analysis_routes_require_authentication(client):
     for route in routes:
         response = client.post(route, files={"file": file})
         assert response.status_code == 401, (route, response.text)
-
 
 
 def create_test_workspace(
@@ -1457,6 +1455,8 @@ def test_existing_customer_analysis_remains_in_memory(client):
     assert data["dataset"]["filename"] == "legacy_customer.csv"
     assert "analysis" in data
     assert "storage" not in data
+
+
 def test_authenticated_user_cannot_access_legacy_unowned_workspace(client):
     import sqlite3
 
@@ -1532,6 +1532,8 @@ def test_authenticated_user_cannot_access_legacy_unowned_workspace(client):
         """, (legacy_workspace_id,)).fetchone()
 
     assert row == ("Legacy Private Workspace", "active", None)
+
+
 def test_expired_auth_token_is_rejected_by_api(client):
     import hashlib
     import sqlite3
@@ -1575,6 +1577,7 @@ def test_expired_auth_token_is_rejected_by_api(client):
         headers=headers,
     )
     assert workspace_response.status_code == 401
+
 
 def test_auth_registration_login_and_password_security(client):
     import hashlib
@@ -1674,3 +1677,118 @@ def test_auth_logout_revokes_token(client):
         headers=headers,
     )
     assert workspace_after_logout.status_code == 401
+
+
+# ---------------------------------------------------------
+# AUTHENTICATION RATE LIMIT TESTS
+# ---------------------------------------------------------
+
+def test_registration_rate_limit_returns_429(client):
+    payload = {
+        "email": "rate-limit@example.com",
+        "password": "short",
+    }
+
+    # Registration attempts count even when password validation fails.
+    for _ in range(3):
+        response = client.post(
+            "/api/auth/register",
+            json=payload,
+        )
+        assert response.status_code == 400
+
+    blocked = client.post(
+        "/api/auth/register",
+        json=payload,
+    )
+
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) > 0
+
+
+def test_login_ip_rate_limit_returns_429(client):
+    payload = {
+        "email": "unknown-rate-limit@example.com",
+        "password": "WrongPassword!123",
+    }
+
+    # All login requests count toward the IP limit.
+    for _ in range(5):
+        response = client.post(
+            "/api/auth/login",
+            json=payload,
+        )
+        assert response.status_code == 401
+
+    blocked = client.post(
+        "/api/auth/login",
+        json=payload,
+    )
+
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) > 0
+
+
+def test_failed_email_limit_does_not_count_successful_logins(
+    client,
+    monkeypatch,
+):
+    # Raise the IP limit so this test isolates the email-based limit.
+    monkeypatch.setattr(
+        "backend.main.AUTH_LOGIN_IP_LIMIT",
+        100,
+    )
+
+    monkeypatch.setattr(
+        "backend.main.AUTH_LOGIN_EMAIL_LIMIT",
+        2,
+    )
+
+    create_test_user(
+        client,
+        "email-limit@example.com",
+    )
+
+    valid_credentials = {
+        "email": "email-limit@example.com",
+        "password": "TestPassword!123",
+    }
+
+    # Successful logins must not consume the failed-login allowance.
+    for _ in range(3):
+        response = client.post(
+            "/api/auth/login",
+            json=valid_credentials,
+        )
+        assert response.status_code == 200
+
+    invalid_credentials = {
+        "email": "EMAIL-LIMIT@example.com",
+        "password": "WrongPassword!123",
+    }
+
+    # Email normalization should make uppercase/lowercase equivalent.
+    for _ in range(2):
+        response = client.post(
+            "/api/auth/login",
+            json=invalid_credentials,
+        )
+        assert response.status_code == 401
+
+    # The next failed attempt must trigger the strict email lockout.
+    blocked = client.post(
+        "/api/auth/login",
+        json=invalid_credentials,
+    )
+
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) > 0
+
+    # Correct credentials must also be rejected during the lockout.
+    blocked_valid_login = client.post(
+        "/api/auth/login",
+        json=valid_credentials,
+    )
+
+    assert blocked_valid_login.status_code == 429
+    assert int(blocked_valid_login.headers["Retry-After"]) > 0

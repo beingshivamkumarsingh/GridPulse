@@ -7,6 +7,7 @@ Supports:
 - Existing simulator telemetry and breaker-event persistence.
 - Customer workspaces and dataset metadata.
 - Customer authentication and hashed bearer tokens.
+- Persistent authentication rate limiting.
 """
 
 from __future__ import annotations
@@ -188,6 +189,24 @@ def init_db():
         con.execute("""
             CREATE INDEX IF NOT EXISTS idx_auth_tokens_user
             ON auth_tokens(user_id, expires_at)
+        """)
+
+        # -------------------------------------------------
+        # AUTHENTICATION RATE LIMITS
+        # -------------------------------------------------
+
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS auth_rate_limits (
+                bucket_key TEXT PRIMARY KEY,
+                attempt_count INTEGER NOT NULL
+                    CHECK(attempt_count >= 1),
+                expires_at INTEGER NOT NULL
+            )
+        """)
+
+        con.execute("""
+            CREATE INDEX IF NOT EXISTS idx_auth_rate_limits_expiry
+            ON auth_rate_limits(expires_at)
         """)
 
         # -------------------------------------------------
@@ -600,6 +619,179 @@ def list_customer_datasets(
 # ---------------------------------------------------------
 # CUSTOMER AUTHENTICATION PERSISTENCE
 # ---------------------------------------------------------
+
+def consume_auth_rate_limit(
+    scope: str,
+    identifier: str,
+    limit: int,
+    window_seconds: int,
+    now: int | None = None,
+) -> dict:
+    """Atomically consume one authentication rate-limit attempt.
+
+    Supports SQLite and PostgreSQL.
+
+    Only a SHA-256 bucket identifier is persisted.
+    Fixed windows are calculated using UTC Unix timestamps.
+    """
+
+    if not isinstance(scope, str) or not scope.strip():
+        raise ValueError("A valid rate-limit scope is required.")
+
+    if not isinstance(identifier, str) or not identifier:
+        raise ValueError("A valid rate-limit identifier is required.")
+
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or limit < 1
+    ):
+        raise ValueError("Rate limit must be a positive integer.")
+
+    if (
+        isinstance(window_seconds, bool)
+        or not isinstance(window_seconds, int)
+        or window_seconds < 1
+    ):
+        raise ValueError("Rate-limit window must be positive.")
+
+    if now is None:
+        now = int(datetime.now(timezone.utc).timestamp())
+
+    if isinstance(now, bool) or not isinstance(now, int):
+        raise ValueError("Rate-limit timestamp must be an integer.")
+
+    window_start = (now // window_seconds) * window_seconds
+    expires_at = window_start + window_seconds
+
+    raw_bucket = (
+        f"{scope.strip()}:{identifier}:{window_start}"
+    )
+
+    bucket_key = hashlib.sha256(
+        raw_bucket.encode("utf-8")
+    ).hexdigest()
+
+    with connect() as connection, connection as con:
+        con.execute(
+            """
+            INSERT INTO auth_rate_limits (
+                bucket_key,
+                attempt_count,
+                expires_at
+            )
+            VALUES (?, 1, ?)
+            ON CONFLICT(bucket_key)
+            DO UPDATE SET
+                attempt_count =
+                    auth_rate_limits.attempt_count + 1
+            """,
+            (bucket_key, expires_at),
+        )
+
+        row = con.execute(
+            """
+            SELECT attempt_count
+            FROM auth_rate_limits
+            WHERE bucket_key = ?
+            """,
+            (bucket_key,),
+        ).fetchone()
+
+    attempts = int(row["attempt_count"])
+
+    return {
+        "allowed": attempts <= limit,
+        "attempts": attempts,
+        "retry_after": max(1, expires_at - now),
+    }
+
+def get_auth_rate_limit_status(
+    scope: str,
+    identifier: str,
+    limit: int,
+    window_seconds: int,
+    now: int | None = None,
+) -> dict:
+    """Read the current rate-limit bucket without consuming an attempt."""
+
+    if not isinstance(scope, str) or not scope.strip():
+        raise ValueError("A valid rate-limit scope is required.")
+
+    if not isinstance(identifier, str) or not identifier:
+        raise ValueError("A valid rate-limit identifier is required.")
+
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or limit < 1
+    ):
+        raise ValueError("Rate limit must be a positive integer.")
+
+    if (
+        isinstance(window_seconds, bool)
+        or not isinstance(window_seconds, int)
+        or window_seconds < 1
+    ):
+        raise ValueError("Rate-limit window must be positive.")
+
+    if now is None:
+        now = int(datetime.now(timezone.utc).timestamp())
+
+    if isinstance(now, bool) or not isinstance(now, int):
+        raise ValueError("Rate-limit timestamp must be an integer.")
+
+    window_start = (now // window_seconds) * window_seconds
+    expires_at = window_start + window_seconds
+
+    raw_bucket = (
+        f"{scope.strip()}:{identifier}:{window_start}"
+    )
+
+    bucket_key = hashlib.sha256(
+        raw_bucket.encode("utf-8")
+    ).hexdigest()
+
+    with connect() as connection, connection as con:
+        row = con.execute(
+            """
+            SELECT attempt_count
+            FROM auth_rate_limits
+            WHERE bucket_key = ?
+            """,
+            (bucket_key,),
+        ).fetchone()
+
+    attempts = int(row["attempt_count"]) if row else 0
+
+    return {
+        "allowed": attempts < limit,
+        "attempts": attempts,
+        "retry_after": max(1, expires_at - now),
+    }
+def cleanup_auth_rate_limits(now: int | None = None) -> int:
+    """Delete expired rate-limit buckets.
+
+    This operation is deliberately separate from request counting.
+    """
+
+    if now is None:
+        now = int(datetime.now(timezone.utc).timestamp())
+
+    if isinstance(now, bool) or not isinstance(now, int):
+        raise ValueError("Rate-limit timestamp must be an integer.")
+
+    with connect() as connection, connection as con:
+        cursor = con.execute(
+            """
+            DELETE FROM auth_rate_limits
+            WHERE expires_at <= ?
+            """,
+            (now,),
+        )
+
+    return max(0, cursor.rowcount)
+
 
 def create_customer_user(email: str, password: str) -> dict:
     """Create a customer account using an Argon2id password hash."""

@@ -5,6 +5,8 @@ import json
 import logging
 import subprocess
 import sys
+import threading
+import time
 
 from collections import deque
 from contextlib import asynccontextmanager
@@ -18,6 +20,7 @@ from fastapi import (
     UploadFile,
     File,
     Depends,
+    Request,
 )
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import FileResponse
@@ -42,6 +45,9 @@ from backend.database import (
     create_auth_token,
     get_user_by_auth_token,
     revoke_auth_token,
+    consume_auth_rate_limit,
+    get_auth_rate_limit_status,
+    cleanup_auth_rate_limits,
 )
 
 from backend.db_adapter import dispose_engine
@@ -93,6 +99,33 @@ engine = None
 
 
 # ---------------------------------------------------------
+# AUTHENTICATION RATE LIMIT CONFIGURATION
+# ---------------------------------------------------------
+
+# Login requests from one client IP:
+# 5 requests per 60 seconds.
+AUTH_LOGIN_IP_LIMIT = 5
+AUTH_LOGIN_IP_WINDOW = 60
+
+# Failed login attempts against one normalized email:
+# 10 failed attempts per 15 minutes.
+AUTH_LOGIN_EMAIL_LIMIT = 10
+AUTH_LOGIN_EMAIL_WINDOW = 15 * 60
+
+# Registration requests from one client IP:
+# 3 requests per hour.
+AUTH_REGISTER_IP_LIMIT = 3
+AUTH_REGISTER_IP_WINDOW = 60 * 60
+
+# Run expired rate-limit record cleanup at most once
+# every five minutes per application process.
+_AUTH_CLEANUP_INTERVAL = 300
+
+_auth_cleanup_lock = threading.Lock()
+_last_auth_cleanup = 0.0
+
+
+# ---------------------------------------------------------
 # APPLICATION LIFECYCLE
 # ---------------------------------------------------------
 
@@ -137,6 +170,133 @@ app.mount(
     StaticFiles(directory=ROOT / "frontend"),
     name="static",
 )
+
+
+# ---------------------------------------------------------
+# AUTHENTICATION RATE LIMIT HELPERS
+# ---------------------------------------------------------
+
+def get_auth_client_ip(request: Request) -> str:
+    """Return the direct ASGI client address.
+
+    Forwarded headers are intentionally not trusted here.
+    They require an explicitly configured trusted proxy chain.
+    """
+
+    if request.client is None:
+        return "unknown"
+
+    return request.client.host or "unknown"
+
+
+def enforce_auth_rate_limit(
+    scope: str,
+    identifier: str,
+    limit: int,
+    window_seconds: int,
+) -> None:
+    """Consume an authentication rate-limit attempt.
+
+    The database operation is atomic and supports SQLite
+    and PostgreSQL through the existing database adapter.
+
+    Periodic cleanup is best-effort: cleanup failures are logged
+    but cannot interrupt authentication requests.
+    """
+
+    global _last_auth_cleanup
+
+    result = consume_auth_rate_limit(
+        scope=scope,
+        identifier=identifier,
+        limit=limit,
+        window_seconds=window_seconds,
+    )
+
+    # Expired buckets are cleaned periodically rather than
+    # executing a DELETE statement for every authentication request.
+    now = time.monotonic()
+
+    if now - _last_auth_cleanup >= _AUTH_CLEANUP_INTERVAL:
+        if _auth_cleanup_lock.acquire(blocking=False):
+            try:
+                now = time.monotonic()
+
+                if now - _last_auth_cleanup >= _AUTH_CLEANUP_INTERVAL:
+                    try:
+                        cleanup_auth_rate_limits()
+
+                    except Exception:
+                        logger.exception(
+                            "Authentication rate-limit cleanup failed."
+                        )
+
+                    finally:
+                        # Avoid attempting cleanup on every request
+                        # if the cleanup operation repeatedly fails.
+                        _last_auth_cleanup = now
+
+            finally:
+                _auth_cleanup_lock.release()
+
+    if not result["allowed"]:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests. Please try again later.",
+            headers={
+                "Retry-After": str(result["retry_after"]),
+            },
+        )
+
+
+def enforce_failed_login_email_limit(email: str) -> None:
+    """Consume one failed login attempt for a normalized email."""
+
+    normalized_email = email.strip().lower()
+
+    # Avoid an empty identifier if the client submits a blank email.
+    if not normalized_email:
+        normalized_email = "<empty>"
+
+    enforce_auth_rate_limit(
+        scope="login_failed_email",
+        identifier=normalized_email,
+        limit=AUTH_LOGIN_EMAIL_LIMIT,
+        window_seconds=AUTH_LOGIN_EMAIL_WINDOW,
+    )
+
+
+def check_failed_login_email_lockout(email: str) -> None:
+    """Check the email lockout without consuming another attempt.
+
+    This is deliberately performed before Argon2 password verification.
+    Once the failed-attempt threshold is reached, even a correct
+    password is blocked until the fixed rate-limit window expires.
+    """
+
+    normalized_email = email.strip().lower()
+
+    if not normalized_email:
+        normalized_email = "<empty>"
+
+    result = get_auth_rate_limit_status(
+        scope="login_failed_email",
+        identifier=normalized_email,
+        limit=AUTH_LOGIN_EMAIL_LIMIT,
+        window_seconds=AUTH_LOGIN_EMAIL_WINDOW,
+    )
+
+    if not result["allowed"]:
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                "Too many failed login attempts. "
+                "Please try again later."
+            ),
+            headers={
+                "Retry-After": str(result["retry_after"]),
+            },
+        )
 
 
 # ---------------------------------------------------------
@@ -319,6 +479,10 @@ def real_data_evaluation():
     return evaluation
 
 
+# ---------------------------------------------------------
+# CUSTOMER AUTHENTICATION MODELS
+# ---------------------------------------------------------
+
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -332,10 +496,15 @@ class CustomerLoginRequest(BaseModel):
     password: str
 
 
+# ---------------------------------------------------------
+# CUSTOMER AUTHENTICATION DEPENDENCY
+# ---------------------------------------------------------
+
 def get_current_customer(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ):
     """Resolve an authenticated customer from a valid bearer token."""
+
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=401,
@@ -354,11 +523,15 @@ def get_current_customer(
 
     return user
 
+
 # ---------------------------------------------------------
 # CUSTOMER DATA UPLOAD AND ANALYSIS
 # ---------------------------------------------------------
 
-@app.post("/api/customer/upload", dependencies=[Depends(get_current_customer)])
+@app.post(
+    "/api/customer/upload",
+    dependencies=[Depends(get_current_customer)],
+)
 async def upload_customer_dataset(
     file: UploadFile = File(...),
 ):
@@ -471,7 +644,10 @@ async def upload_customer_dataset(
 # CUSTOMER-SPECIFIC FORECASTING
 # ---------------------------------------------------------
 
-@app.post("/api/customer/forecast", dependencies=[Depends(get_current_customer)])
+@app.post(
+    "/api/customer/forecast",
+    dependencies=[Depends(get_current_customer)],
+)
 async def forecast_customer_upload(
     file: UploadFile = File(...),
 ):
@@ -542,7 +718,10 @@ async def forecast_customer_upload(
 # CUSTOMER-SPECIFIC LOAD FORECASTING
 # ---------------------------------------------------------
 
-@app.post("/api/customer/load-forecast", dependencies=[Depends(get_current_customer)])
+@app.post(
+    "/api/customer/load-forecast",
+    dependencies=[Depends(get_current_customer)],
+)
 async def forecast_customer_load_upload(
     file: UploadFile = File(...),
     horizon_profile: str = "short",
@@ -623,7 +802,10 @@ async def forecast_customer_load_upload(
 # CUSTOMER-SPECIFIC RENEWABLE ENERGY FORECASTING
 # ---------------------------------------------------------
 
-@app.post("/api/customer/renewable-forecast", dependencies=[Depends(get_current_customer)])
+@app.post(
+    "/api/customer/renewable-forecast",
+    dependencies=[Depends(get_current_customer)],
+)
 async def forecast_customer_renewable_upload(
     file: UploadFile = File(...),
     horizon_profile: str = "short",
@@ -708,7 +890,10 @@ async def forecast_customer_renewable_upload(
 # CUSTOMER-SPECIFIC TRANSFORMER HEALTH ANALYTICS
 # ---------------------------------------------------------
 
-@app.post("/api/customer/transformer-health", dependencies=[Depends(get_current_customer)])
+@app.post(
+    "/api/customer/transformer-health",
+    dependencies=[Depends(get_current_customer)],
+)
 async def analyze_customer_transformer_health(
     file: UploadFile = File(...),
 ):
@@ -788,7 +973,10 @@ async def analyze_customer_transformer_health(
 # UNIFIED CUSTOMER GRID INTELLIGENCE
 # ---------------------------------------------------------
 
-@app.post("/api/customer/analyze", dependencies=[Depends(get_current_customer)])
+@app.post(
+    "/api/customer/analyze",
+    dependencies=[Depends(get_current_customer)],
+)
 async def analyze_customer_upload(
     file: UploadFile = File(...),
     horizon_profile: str = "short",
@@ -881,12 +1069,27 @@ async def analyze_customer_upload(
 # ---------------------------------------------------------
 
 @app.post("/api/auth/register", status_code=201)
-def api_register_customer(request: CustomerRegisterRequest):
+def api_register_customer(
+    request: CustomerRegisterRequest,
+    http_request: Request,
+):
+    """Register a customer with IP-based rate limiting."""
+
+    # Every registration attempt counts, including invalid
+    # passwords and duplicate email addresses.
+    enforce_auth_rate_limit(
+        scope="register_ip",
+        identifier=get_auth_client_ip(http_request),
+        limit=AUTH_REGISTER_IP_LIMIT,
+        window_seconds=AUTH_REGISTER_IP_WINDOW,
+    )
+
     try:
         user = create_customer_user(
             email=request.email,
             password=request.password,
         )
+
         token = create_auth_token(user["user_id"])
 
         return {
@@ -897,7 +1100,11 @@ def api_register_customer(request: CustomerRegisterRequest):
 
     except ValueError as exc:
         message = str(exc)
-        status_code = 409 if "already exists" in message else 400
+
+        status_code = (
+            409 if "already exists" in message else 400
+        )
+
         raise HTTPException(
             status_code=status_code,
             detail=message,
@@ -905,13 +1112,40 @@ def api_register_customer(request: CustomerRegisterRequest):
 
 
 @app.post("/api/auth/login")
-def api_login_customer(request: CustomerLoginRequest):
+def api_login_customer(
+    request: CustomerLoginRequest,
+    http_request: Request,
+):
+    """Authenticate a customer with IP and failed-email limits."""
+
+    # Count every login request against the client IP.
+    # This limits expensive password-verification operations.
+    enforce_auth_rate_limit(
+        scope="login_ip",
+        identifier=get_auth_client_ip(http_request),
+        limit=AUTH_LOGIN_IP_LIMIT,
+        window_seconds=AUTH_LOGIN_IP_WINDOW,
+    )
+
+    # Check the email lockout before account lookup and Argon2.
+    # No password verification is performed while locked out.
+    check_failed_login_email_lockout(request.email)
+
     user = get_customer_user_by_email(request.email)
 
-    if user is None or not verify_customer_password(
-        user["password_hash"],
-        request.password,
-    ):
+    password_valid = (
+        user is not None
+        and verify_customer_password(
+            user["password_hash"],
+            request.password,
+        )
+    )
+
+    if not password_valid:
+        # The failed attempt that reaches the threshold still
+        # returns 401. The next request receives 429.
+        enforce_failed_login_email_limit(request.email)
+
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password.",
@@ -981,8 +1215,12 @@ def api_create_workspace(
                 current_user["user_id"],
             ),
         }
+
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
 
 
 @app.get("/api/workspaces")
@@ -1025,8 +1263,12 @@ def api_update_workspace_status(
             request.status,
             current_user["user_id"],
         )
+
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
 
     if not updated:
         raise HTTPException(
@@ -1053,6 +1295,7 @@ def api_list_workspace_datasets(
             workspace_id,
             current_user["user_id"],
         )
+
     except ValueError:
         raise HTTPException(
             status_code=404,
@@ -1150,16 +1393,25 @@ async def api_analyze_workspace_upload(
         }
 
     except IngestionError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
 
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
 
     except HTTPException:
         raise
 
     except Exception as exc:
-        logger.exception("Unexpected error during workspace analysis")
+        logger.exception(
+            "Unexpected error during workspace analysis"
+        )
+
         raise HTTPException(
             status_code=500,
             detail="An unexpected error occurred during workspace analysis.",
