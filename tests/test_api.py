@@ -13,8 +13,11 @@ def client(monkeypatch, tmp_path):
     """
     Give every API test an isolated temporary SQLite database.
 
-    This prevents test-created workspaces and dataset metadata
-    from polluting the actual GridPulse development database.
+    A deterministic test-only HMAC secret is configured so authentication
+    rate-limit tests do not depend on a production environment variable.
+
+    This prevents test-created workspaces, authentication records, and
+    dataset metadata from polluting the actual GridPulse development database.
     """
     test_db_path = tmp_path / "gridpulse_api_test.db"
 
@@ -22,6 +25,11 @@ def client(monkeypatch, tmp_path):
         database,
         "DB_PATH",
         test_db_path,
+    )
+
+    monkeypatch.setenv(
+        "GRIDPULSE_RATE_LIMIT_SECRET",
+        "gridpulse-test-only-rate-limit-secret-2026",
     )
 
     with TestClient(app) as test_client:

@@ -13,6 +13,7 @@ Supports:
 from __future__ import annotations
 
 import hashlib
+import hmac
 import os
 import re
 import secrets
@@ -620,6 +621,36 @@ def list_customer_datasets(
 # CUSTOMER AUTHENTICATION PERSISTENCE
 # ---------------------------------------------------------
 
+def _auth_rate_limit_bucket_key(
+    scope: str,
+    identifier: str,
+    window_start: int,
+) -> str:
+    """Create a keyed rate-limit bucket identifier.
+
+    GRIDPULSE_RATE_LIMIT_SECRET must be stable across application
+    restarts and instances, and contain at least 32 UTF-8 bytes.
+    """
+
+    secret = os.getenv("GRIDPULSE_RATE_LIMIT_SECRET")
+
+    if secret is None or len(secret.encode("utf-8")) < 32:
+        raise RuntimeError(
+            "GRIDPULSE_RATE_LIMIT_SECRET must be configured "
+            "with at least 32 UTF-8 bytes."
+        )
+
+    raw_bucket = (
+        f"{scope.strip()}:{identifier}:{window_start}"
+    )
+
+    return hmac.new(
+        secret.encode("utf-8"),
+        raw_bucket.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
 def consume_auth_rate_limit(
     scope: str,
     identifier: str,
@@ -631,7 +662,7 @@ def consume_auth_rate_limit(
 
     Supports SQLite and PostgreSQL.
 
-    Only a SHA-256 bucket identifier is persisted.
+    Only a keyed HMAC-SHA256 bucket identifier is persisted.
     Fixed windows are calculated using UTC Unix timestamps.
     """
 
@@ -664,13 +695,11 @@ def consume_auth_rate_limit(
     window_start = (now // window_seconds) * window_seconds
     expires_at = window_start + window_seconds
 
-    raw_bucket = (
-        f"{scope.strip()}:{identifier}:{window_start}"
+    bucket_key = _auth_rate_limit_bucket_key(
+        scope,
+        identifier,
+        window_start,
     )
-
-    bucket_key = hashlib.sha256(
-        raw_bucket.encode("utf-8")
-    ).hexdigest()
 
     with connect() as connection, connection as con:
         con.execute(
@@ -705,6 +734,7 @@ def consume_auth_rate_limit(
         "attempts": attempts,
         "retry_after": max(1, expires_at - now),
     }
+
 
 def get_auth_rate_limit_status(
     scope: str,
@@ -744,13 +774,11 @@ def get_auth_rate_limit_status(
     window_start = (now // window_seconds) * window_seconds
     expires_at = window_start + window_seconds
 
-    raw_bucket = (
-        f"{scope.strip()}:{identifier}:{window_start}"
+    bucket_key = _auth_rate_limit_bucket_key(
+        scope,
+        identifier,
+        window_start,
     )
-
-    bucket_key = hashlib.sha256(
-        raw_bucket.encode("utf-8")
-    ).hexdigest()
 
     with connect() as connection, connection as con:
         row = con.execute(
@@ -769,6 +797,8 @@ def get_auth_rate_limit_status(
         "attempts": attempts,
         "retry_after": max(1, expires_at - now),
     }
+
+
 def cleanup_auth_rate_limits(now: int | None = None) -> int:
     """Delete expired rate-limit buckets.
 
