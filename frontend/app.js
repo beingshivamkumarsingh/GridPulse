@@ -14,6 +14,7 @@ const chart = new Chart($("frequencyChart"), {
       y:{min:48.8,max:50.5,ticks:{color:"#71869a"},grid:{color:"#1b2a38"}}}}
 });
 let latest = null;
+
 function drawTopology(data){
   const c=$("topology"),ctx=c.getContext("2d"),w=c.width,h=c.height;
   ctx.clearRect(0,0,w,h);
@@ -35,9 +36,11 @@ function drawTopology(data){
   ctx.fillStyle=island?"#ffbd59":"#50e3a4";ctx.font="10px DM Mono";ctx.textAlign="center";
   ctx.fillText(island?"UTILITY TIE OPEN · ISLANDED MODE":"UTILITY TIE CLOSED · GRID PARALLEL",w/2,260);
 }
+
 function renderEvents(events){
   $("events").innerHTML=events.length?events.map(e=>`<tr><td>${new Date(e.timestamp).toLocaleTimeString()}</td><td class="trip">${e.event}</td><td>${e.reason}</td><td>${Number(e.frequency_hz).toFixed(3)} Hz</td><td>${Number(e.predicted_floor_hz).toFixed(3)} Hz</td><td>${e.scenario}</td></tr>`).join(""):'<tr><td colspan="6">No breaker trips recorded.</td></tr>';
 }
+
 async function poll(){
   try{
     const r=await fetch("/api/tick");if(!r.ok)throw new Error("API "+r.status);const d=await r.json();latest=d;
@@ -57,14 +60,17 @@ async function poll(){
     $("clock").textContent=new Date().toLocaleTimeString();
   }catch(e){console.error(e);$("clock").textContent="API DISCONNECTED";}
 }
+
 document.querySelectorAll("[data-mode]").forEach(btn=>btn.addEventListener("click",async()=>{
   await fetch("/api/scenario/"+btn.dataset.mode,{method:"POST"});
   document.querySelectorAll("[data-mode]").forEach(b=>b.classList.toggle("active",b===btn));
 }));
+
 $("reset").addEventListener("click",async()=>{
   await fetch("/api/reset",{method:"POST"});labels.length=0;current.length=0;predicted.length=0;floor.length=0;danger.length=0;chart.update();
   document.querySelectorAll("[data-mode]").forEach(b=>b.classList.toggle("active",b.dataset.mode==="normal"));
 });
+
 setInterval(()=>{if(latest)drawTopology(latest);},80);
 
 async function loadHistoricalEvaluation(){
@@ -122,7 +128,9 @@ async function loadHistoricalEvaluation(){
 
 loadHistoricalEvaluation();
 
-poll();setInterval(poll,1000);
+poll();
+setInterval(poll,1000);
+
 (() => {
   "use strict";
 
@@ -141,23 +149,57 @@ poll();setInterval(poll,1000);
   const loginEmail = document.getElementById("customerLoginEmail");
   const loginPassword = document.getElementById("customerLoginPassword");
   const loginButton = document.getElementById("customerLoginButton");
+
+  const registerForm = document.getElementById("customerRegisterForm");
+  const registerEmail = document.getElementById("customerRegisterEmail");
+  const registerPassword = document.getElementById("customerRegisterPassword");
+  const confirmPassword = document.getElementById("customerConfirmPassword");
+  const registerButton = document.getElementById("customerRegisterButton");
+
+  const showRegisterButton = document.getElementById("customerShowRegister");
+  const showLoginButton = document.getElementById("customerShowLogin");
+
   const authStatus = document.getElementById("customerAuthStatus");
   const protectedContent = document.getElementById("customerProtectedContent");
   const signedInUser = document.getElementById("customerSignedInUser");
   const logoutButton = document.getElementById("customerLogoutButton");
+
   let accessToken = null;
 
-  function clearAuthentication(message = "Sign in to continue.") {
+  function setAuthMode(mode) {
+    const registering = mode === "register";
+
+    loginForm.hidden = registering;
+    registerForm.hidden = !registering;
+
+    showRegisterButton.hidden = registering;
+    showLoginButton.hidden = !registering;
+
+    authStatus.textContent = registering
+      ? "Create your customer account. Passwords must be at least 12 characters."
+      : "Sign in with your customer account to continue.";
+
+    authStatus.dataset.status = "";
+  }
+
+  function clearAuthentication(message = "Sign in or create an account to continue.") {
     accessToken = null;
+
     protectedContent.hidden = true;
     authPanel.hidden = false;
     results.hidden = true;
+
     loginForm.reset();
+    registerForm.reset();
     form.reset();
+
     fileName.textContent = "No dataset selected.";
+
+    setAuthMode("login");
+
     authStatus.textContent = message;
     authStatus.dataset.status =
-      message === "Sign in to continue." ? "" : "error";
+      message === "Sign in or create an account to continue." ? "" : "error";
   }
 
   function setAuthenticated(user) {
@@ -169,6 +211,7 @@ poll();setInterval(poll,1000);
 
   async function readAuthResponse(response) {
     const text = await response.text();
+
     try {
       return text ? JSON.parse(text) : {};
     } catch {
@@ -176,44 +219,76 @@ poll();setInterval(poll,1000);
     }
   }
 
+  async function activateCustomerSession(candidate) {
+    if (typeof candidate !== "string" || !candidate) {
+      throw new Error("The authentication response did not include an access token.");
+    }
+
+    const meResponse = await fetch("/api/auth/me", {
+      headers: {
+        Authorization: `Bearer ${candidate}`
+      }
+    });
+
+    const me = await readAuthResponse(meResponse);
+
+    if (!meResponse.ok || !me.user || !me.user.email) {
+      throw new Error("Your session could not be verified. Please sign in again.");
+    }
+
+    accessToken = candidate;
+
+    loginPassword.value = "";
+    registerPassword.value = "";
+    confirmPassword.value = "";
+
+    setAuthenticated(me.user);
+  }
+
+  showRegisterButton.addEventListener("click", () => {
+    registerEmail.value = loginEmail.value.trim();
+    setAuthMode("register");
+    registerEmail.focus();
+  });
+
+  showLoginButton.addEventListener("click", () => {
+    loginEmail.value = registerEmail.value.trim();
+    setAuthMode("login");
+    loginEmail.focus();
+  });
+
   loginForm.addEventListener("submit", async event => {
     event.preventDefault();
+
     loginButton.disabled = true;
     loginButton.textContent = "Signing in...";
+
     authStatus.textContent = "Verifying your account...";
     authStatus.dataset.status = "loading";
 
     try {
       const response = await fetch("/api/auth/login", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json"
+        },
         body: JSON.stringify({
           email: loginEmail.value.trim(),
           password: loginPassword.value
         })
       });
+
       const payload = await readAuthResponse(response);
+
       if (!response.ok) {
-        throw new Error(typeof payload.detail === "string"
-          ? payload.detail : "Sign in failed. Check your credentials.");
+        throw new Error(
+          typeof payload.detail === "string"
+            ? payload.detail
+            : "Sign in failed. Check your credentials."
+        );
       }
 
-      const candidate = payload.access_token;
-      if (typeof candidate !== "string" || !candidate) {
-        throw new Error("The sign-in response did not include an access token.");
-      }
-
-      const meResponse = await fetch("/api/auth/me", {
-        headers: { Authorization: `Bearer ${candidate}` }
-      });
-      const me = await readAuthResponse(meResponse);
-      if (!meResponse.ok || !me.user || !me.user.email) {
-        throw new Error("Your session could not be verified. Please sign in again.");
-      }
-
-      accessToken = candidate;
-      loginPassword.value = "";
-      setAuthenticated(me.user);
+      await activateCustomerSession(payload.access_token);
     } catch (error) {
       accessToken = null;
       authStatus.textContent = error?.message || "Sign in failed.";
@@ -224,13 +299,78 @@ poll();setInterval(poll,1000);
     }
   });
 
+  registerForm.addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const email = registerEmail.value.trim();
+    const password = registerPassword.value;
+    const confirmation = confirmPassword.value;
+
+    if (password.length < 12 || password.length > 128) {
+      authStatus.textContent =
+        "Password must contain between 12 and 128 characters.";
+      authStatus.dataset.status = "error";
+      registerPassword.focus();
+      return;
+    }
+
+    if (password !== confirmation) {
+      authStatus.textContent = "The passwords do not match.";
+      authStatus.dataset.status = "error";
+      confirmPassword.focus();
+      return;
+    }
+
+    registerButton.disabled = true;
+    registerButton.textContent = "Creating account...";
+
+    authStatus.textContent = "Creating your customer account...";
+    authStatus.dataset.status = "loading";
+
+    try {
+      const response = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          email,
+          password
+        })
+      });
+
+      const payload = await readAuthResponse(response);
+
+      if (!response.ok) {
+        throw new Error(
+          typeof payload.detail === "string"
+            ? payload.detail
+            : `Account creation failed with HTTP ${response.status}.`
+        );
+      }
+
+      await activateCustomerSession(payload.access_token);
+    } catch (error) {
+      accessToken = null;
+      authStatus.textContent =
+        error?.message || "Account creation failed. Please try again.";
+      authStatus.dataset.status = "error";
+    } finally {
+      registerButton.disabled = false;
+      registerButton.textContent = "Create account";
+    }
+  });
+
   logoutButton.addEventListener("click", async () => {
     const token = accessToken;
+
     try {
       if (token) {
         await fetch("/api/auth/logout", {
           method: "POST",
-          headers: { Authorization: `Bearer ${token}` }
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
         });
       }
     } catch {
@@ -241,7 +381,6 @@ poll();setInterval(poll,1000);
   });
 
   clearAuthentication();
-
 
   const moduleIds = {
     data_quality: "customerQuality",

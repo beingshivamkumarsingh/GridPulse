@@ -684,3 +684,88 @@ footer { text-align:center; color:#71859a; font:9px 'DM Mono',monospace; line-he
     font-size: 11px;
   }
 }
+
+/* =========================================================
+   CUSTOMER ACCOUNT REGISTRATION
+   ========================================================= */
+
+.customer-register-form {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  margin-top: 4px;
+}
+
+.customer-login-form[hidden] {
+  display: none !important;
+}
+
+.customer-auth-switch {
+  min-height: auto;
+  margin-top: 14px;
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  color: var(--cyan);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.customer-auth-switch:hover {
+  border: 0;
+  background: transparent;
+  color: #a4f5f4;
+  text-decoration: underline;
+}
+
+.customer-auth-switch[hidden] {
+  display: none !important;
+}
+
+.customer-login-form input:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+  border-color: var(--cyan);
+}
+
+.customer-login-form button:hover:not(:disabled) {
+  background: #a4f5f4;
+  border-color: #a4f5f4;
+  color: #07131a;
+}
+
+.customer-auth-status[data-status="loading"] {
+  color: var(--cyan);
+}
+
+.customer-auth-status[data-status="error"] {
+  color: var(--red);
+}
+
+.customer-auth-status[data-status="success"] {
+  color: var(--green);
+}
+
+@media (max-width: 900px) {
+  .customer-register-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .customer-register-form button {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .customer-register-form {
+    grid-template-columns: 1fr;
+  }
+
+  .customer-register-form button {
+    grid-column: auto;
+  }
+
+  .customer-auth-switch {
+    width: 100%;
+    text-align: center;
+  }
+}

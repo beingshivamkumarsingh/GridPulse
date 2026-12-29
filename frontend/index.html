@@ -1,61 +1,188 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#080d15"><meta name="description" content="GridPulse simulated microgrid stability monitoring and predictive protection dashboard.">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#080d15">
+  <meta name="description" content="GridPulse simulated microgrid stability monitoring and predictive protection dashboard.">
+
   <title>GridPulse | Smart Grid Control Room</title>
+
   <link rel="stylesheet" href="/static/style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
+
 <body>
+
 <header class="topbar">
-  <div><div class="eyebrow">DISTRIBUTION INTELLIGENCE / DIGITAL TWIN</div><h1>GRID<span>PULSE</span></h1></div>
-  <div class="top-right"><span class="live-dot"></span> LIVE SIMULATION <span id="clock">--:--:--</span></div>
+  <div>
+    <div class="eyebrow">DISTRIBUTION INTELLIGENCE / DIGITAL TWIN</div>
+    <h1>GRID<span>PULSE</span></h1>
+  </div>
+
+  <div class="top-right">
+    <span class="live-dot"></span>
+    LIVE SIMULATION
+    <span id="clock">--:--:--</span>
+  </div>
 </header>
+
 <main>
+
   <section class="hero">
-    <div><div class="eyebrow">MICROGRID PROTECTION SYSTEM · 50 HZ</div><h2>Grid stability monitor</h2><p>Physics-informed telemetry · ML forecasting · conformal risk bounds</p></div>
-    <div id="breakerBadge" class="status connected"><span class="status-dot"></span><span id="breakerText">GRID-CONNECTED</span></div>
+    <div>
+      <div class="eyebrow">MICROGRID PROTECTION SYSTEM · 50 HZ</div>
+      <h2>Grid stability monitor</h2>
+      <p>Physics-informed telemetry · ML forecasting · conformal risk bounds</p>
+    </div>
+
+    <div id="breakerBadge" class="status connected">
+      <span class="status-dot"></span>
+      <span id="breakerText">GRID-CONNECTED</span>
+    </div>
   </section>
+
   <section class="metrics">
-    <article class="metric"><label>LIVE FREQUENCY</label><strong id="freq">50.000</strong><small>Hz · nominal 50.00</small></article>
-    <article class="metric"><label>15S FORECAST</label><strong id="forecast">—</strong><small>Hz · LightGBM</small></article>
-    <article class="metric"><label>95% LOWER BOUND</label><strong id="floor">—</strong><small>Hz · split conformal</small></article>
-    <article class="metric"><label>RATE OF CHANGE</label><strong id="rocof">0.000</strong><small>Hz/s · RoCoF</small></article>
-  </section>
-  <section class="panel">
-    <div class="panel-head"><div><div class="eyebrow">LIVE TELEMETRY</div><h3>Frequency stability envelope</h3></div><span class="pill">1 SECOND INTERVAL</span></div>
-    <div class="chart-wrap"><canvas id="frequencyChart" role="img" aria-label="Live frequency, forecast, conformal lower bound and danger threshold chart"></canvas></div>
-    <div class="legend"><span><i class="c-current"></i>Current frequency</span><span><i class="c-pred"></i>Predicted +15s</span><span><i class="c-floor"></i>95% lower bound</span><span><i class="c-danger"></i>49.50 Hz danger line</span></div>
-  </section>
-  <section class="grid-two">
-    <article class="panel">
-      <div class="panel-head"><div><div class="eyebrow">POWER FLOW</div><h3>Microgrid topology</h3></div><span class="pill" id="scenarioPill">NORMAL</span></div>
-      <canvas id="topology" width="800" height="300" role="img" aria-label="Simulated microgrid topology showing grid, solar, battery and building load"></canvas>
-      <div class="power-stats"><span>☀ Solar <b id="solar">—</b> kW</span><span>⌂ Load <b id="load">—</b> kW</span><span>⚡ THD <b id="thd">—</b>%</span><span>◉ Voltage <b id="voltage">—</b> V</span></div>
+    <article class="metric">
+      <label>LIVE FREQUENCY</label>
+      <strong id="freq">50.000</strong>
+      <small>Hz · nominal 50.00</small>
     </article>
+
+    <article class="metric">
+      <label>15S FORECAST</label>
+      <strong id="forecast">—</strong>
+      <small>Hz · LightGBM</small>
+    </article>
+
+    <article class="metric">
+      <label>95% LOWER BOUND</label>
+      <strong id="floor">—</strong>
+      <small>Hz · split conformal</small>
+    </article>
+
+    <article class="metric">
+      <label>RATE OF CHANGE</label>
+      <strong id="rocof">0.000</strong>
+      <small>Hz/s · RoCoF</small>
+    </article>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="eyebrow">LIVE TELEMETRY</div>
+        <h3>Frequency stability envelope</h3>
+      </div>
+      <span class="pill">1 SECOND INTERVAL</span>
+    </div>
+
+    <div class="chart-wrap">
+      <canvas
+        id="frequencyChart"
+        role="img"
+        aria-label="Live frequency, forecast, conformal lower bound and danger threshold chart">
+      </canvas>
+    </div>
+
+    <div class="legend">
+      <span><i class="c-current"></i>Current frequency</span>
+      <span><i class="c-pred"></i>Predicted +15s</span>
+      <span><i class="c-floor"></i>95% lower bound</span>
+      <span><i class="c-danger"></i>49.50 Hz danger line</span>
+    </div>
+  </section>
+
+  <section class="grid-two">
+
+    <article class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow">POWER FLOW</div>
+          <h3>Microgrid topology</h3>
+        </div>
+        <span class="pill" id="scenarioPill">NORMAL</span>
+      </div>
+
+      <canvas
+        id="topology"
+        width="800"
+        height="300"
+        role="img"
+        aria-label="Simulated microgrid topology showing grid, solar, battery and building load">
+      </canvas>
+
+      <div class="power-stats">
+        <span>☀ Solar <b id="solar">—</b> kW</span>
+        <span>⌂ Load <b id="load">—</b> kW</span>
+        <span>⚡ THD <b id="thd">—</b>%</span>
+        <span>◉ Voltage <b id="voltage">—</b> V</span>
+      </div>
+    </article>
+
     <article class="panel controls">
-      <div class="eyebrow">SCENARIO INJECTION</div><h3>Virtual smart meter</h3>
+      <div class="eyebrow">SCENARIO INJECTION</div>
+      <h3>Virtual smart meter</h3>
       <p>Inject operating conditions into the simulated microgrid.</p>
+
       <div class="scenario-buttons">
         <button type="button" data-mode="normal" class="active">Normal</button>
         <button type="button" data-mode="cloud_cover">Cloud cover</button>
         <button type="button" data-mode="load_surge">Load surge</button>
         <button type="button" data-mode="harmonic_fault">Harmonic fault</button>
       </div>
-      <button type="button" id="reset" class="reset">↻ Reset / reconnect breaker</button>
-      <div class="relay-note"><b>RELAY LOGIC</b><br>Trip if conformal lower bound &lt; 49.50 Hz OR Isolation Forest flags an anomaly.</div>
+
+      <button type="button" id="reset" class="reset">
+        ↻ Reset / reconnect breaker
+      </button>
+
+      <div class="relay-note">
+        <b>RELAY LOGIC</b><br>
+        Trip if conformal lower bound &lt; 49.50 Hz OR Isolation Forest flags an anomaly.
+      </div>
     </article>
+
   </section>
+
   <section class="panel">
-    <div class="panel-head"><div><div class="eyebrow">PERSISTENT EVENT STORE</div><h3>Breaker incident history</h3></div><span class="pill">DATABASE · LATEST 12</span></div>
-    <div class="table-wrap"><table><thead><tr><th>Timestamp</th><th>Event</th><th>Reason</th><th>Frequency</th><th>Predicted floor</th><th>Scenario</th></tr></thead><tbody id="events"><tr><td colspan="6">Waiting for telemetry…</td></tr></tbody></table></div>
+    <div class="panel-head">
+      <div>
+        <div class="eyebrow">PERSISTENT EVENT STORE</div>
+        <h3>Breaker incident history</h3>
+      </div>
+      <span class="pill">DATABASE · LATEST 12</span>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>Event</th>
+            <th>Reason</th>
+            <th>Frequency</th>
+            <th>Predicted floor</th>
+            <th>Scenario</th>
+          </tr>
+        </thead>
+
+        <tbody id="events">
+          <tr>
+            <td colspan="6">Waiting for telemetry…</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </section>
+
   <section class="panel historical-panel" id="historicalEvaluation">
+
     <div class="panel-head">
       <div>
         <div class="eyebrow">REAL-WORLD HISTORICAL DATA</div>
         <h3>Historical grid frequency intelligence</h3>
       </div>
+
       <span class="pill">NESO · GREAT BRITAIN</span>
     </div>
 
@@ -70,26 +197,31 @@
     </div>
 
     <div class="historical-grid">
+
       <article class="historical-metric">
         <label>LIGHTGBM MAE</label>
         <strong id="realMae">--</strong>
         <small>Hz · 15-second forecast</small>
       </article>
+
       <article class="historical-metric">
         <label>PERSISTENCE MAE</label>
         <strong id="baselineMae">--</strong>
         <small>Hz · baseline forecast</small>
       </article>
+
       <article class="historical-metric">
         <label>LIGHTGBM RMSE</label>
         <strong id="realRmse">--</strong>
         <small>Hz · test set</small>
       </article>
+
       <article class="historical-metric">
         <label>TEST COVERAGE</label>
         <strong id="realCoverage">--</strong>
         <small id="nominalCoverage">Nominal target: --</small>
       </article>
+
     </div>
 
     <div class="historical-details">
@@ -107,15 +239,19 @@
       empirical, not a safety guarantee. No voltage, load, solar or THD
       measurements are included in this dataset.
     </p>
+
   </section>
 
+  <!-- CUSTOMER GRID INTELLIGENCE -->
 
   <section class="panel customer-panel" id="customerIntelligence">
+
     <div class="panel-head">
       <div>
         <div class="eyebrow">CUSTOMER DATA INTELLIGENCE</div>
         <h3>Customer Grid Intelligence</h3>
       </div>
+
       <span class="pill">INDEPENDENT ANALYSIS</span>
     </div>
 
@@ -126,152 +262,290 @@
       Customer analysis is isolated from the live simulator and NESO data.
     </p>
 
+    <!-- CUSTOMER AUTHENTICATION -->
+
     <div id="customerAuthPanel" class="customer-auth-panel">
-      <h4>Customer sign in</h4>
-      <p>Sign in to access customer dataset analysis.</p>
+
+      <h4>Customer account</h4>
+
+      <p>
+        Create an account or sign in to access customer dataset analysis.
+      </p>
+
+      <!-- EXISTING CUSTOMER SIGN IN -->
+
       <form id="customerLoginForm" class="customer-login-form">
+
         <div>
           <label for="customerLoginEmail">EMAIL</label>
-          <input id="customerLoginEmail" name="email" type="email"
-                 autocomplete="username" maxlength="254" required>
+          <input
+            id="customerLoginEmail"
+            name="email"
+            type="email"
+            autocomplete="username"
+            maxlength="254"
+            required
+          >
         </div>
+
         <div>
           <label for="customerLoginPassword">PASSWORD</label>
-          <input id="customerLoginPassword" name="password" type="password"
-                 autocomplete="current-password" required>
+          <input
+            id="customerLoginPassword"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          >
         </div>
-        <button id="customerLoginButton" type="submit">Sign in</button>
+
+        <button id="customerLoginButton" type="submit">
+          Sign in
+        </button>
+
       </form>
-      <div id="customerAuthStatus" class="customer-auth-status"
-           role="status" aria-live="polite">Sign in to continue.</div>
+
+      <!-- NEW CUSTOMER REGISTRATION -->
+
+      <form
+        id="customerRegisterForm"
+        class="customer-login-form customer-register-form"
+        hidden
+      >
+
+        <div>
+          <label for="customerRegisterEmail">EMAIL</label>
+          <input
+            id="customerRegisterEmail"
+            name="email"
+            type="email"
+            autocomplete="email"
+            maxlength="254"
+            required
+          >
+        </div>
+
+        <div>
+          <label for="customerRegisterPassword">PASSWORD</label>
+          <input
+            id="customerRegisterPassword"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            minlength="12"
+            maxlength="128"
+            required
+          >
+        </div>
+
+        <div>
+          <label for="customerConfirmPassword">CONFIRM PASSWORD</label>
+          <input
+            id="customerConfirmPassword"
+            name="confirmPassword"
+            type="password"
+            autocomplete="new-password"
+            minlength="12"
+            maxlength="128"
+            required
+          >
+        </div>
+
+        <button id="customerRegisterButton" type="submit">
+          Create account
+        </button>
+
+      </form>
+
+      <!-- SWITCH BETWEEN SIGN IN AND REGISTER -->
+
+      <button
+        id="customerShowRegister"
+        class="customer-auth-switch"
+        type="button"
+      >
+        New customer? Create an account
+      </button>
+
+      <button
+        id="customerShowLogin"
+        class="customer-auth-switch"
+        type="button"
+        hidden
+      >
+        Already registered? Sign in
+      </button>
+
+      <!-- AUTHENTICATION STATUS -->
+
+      <div
+        id="customerAuthStatus"
+        class="customer-auth-status"
+        role="status"
+        aria-live="polite"
+      >
+        Sign in or create an account to continue.
+      </div>
+
     </div>
+
+    <!-- PROTECTED CUSTOMER CONTENT -->
 
     <div id="customerProtectedContent" hidden>
+
       <div class="customer-authenticated-bar">
         <span id="customerSignedInUser"></span>
-        <button id="customerLogoutButton" type="button">Sign out</button>
+        <button id="customerLogoutButton" type="button">
+          Sign out
+        </button>
       </div>
 
-    <form id="customerUploadForm" class="customer-upload-form">
-      <div class="customer-file-field">
-        <label for="customerFile">CUSTOMER DATASET</label>
-        <input
-          id="customerFile"
-          name="file"
-          type="file"
-          accept=".csv,.xlsx,.json"
-          required
-        >
-        <small>Supported formats: CSV, XLSX, JSON</small>
-      </div>
+      <!-- CUSTOMER DATASET UPLOAD -->
 
-      <div class="customer-horizon-field">
-        <label for="customerHorizon">FORECAST HORIZON</label>
-        <select id="customerHorizon" name="horizon_profile">
-          <option value="short">Short - 5 steps</option>
-          <option value="medium">Medium - 15 steps</option>
-          <option value="long">Long - 30 steps</option>
-        </select>
-      </div>
+      <form id="customerUploadForm" class="customer-upload-form">
 
-      <button type="submit" id="customerAnalyzeButton">
-        Analyze customer dataset
-      </button>
-    </form>
+        <div class="customer-file-field">
+          <label for="customerFile">CUSTOMER DATASET</label>
 
-    <div id="customerFileName" class="customer-file-name" aria-live="polite">
-      No dataset selected.
-    </div>
+          <input
+            id="customerFile"
+            name="file"
+            type="file"
+            accept=".csv,.xlsx,.json"
+            required
+          >
 
-    <div
-      id="customerAnalysisStatus"
-      class="customer-analysis-status"
-      role="status"
-      aria-live="polite"
-    >
-      Ready for a customer dataset.
-    </div>
-
-    <div id="customerAnalysisResults" class="customer-results" hidden>
-      <div class="customer-result-heading">
-        <div>
-          <div class="eyebrow">ANALYSIS REPORT</div>
-          <h3 id="customerResultTitle">Customer analysis</h3>
+          <small>Supported formats: CSV, XLSX, JSON</small>
         </div>
-        <span id="customerOverallStatus" class="customer-status-tag">--</span>
+
+        <div class="customer-horizon-field">
+          <label for="customerHorizon">FORECAST HORIZON</label>
+
+          <select id="customerHorizon" name="horizon_profile">
+            <option value="short">Short - 5 steps</option>
+            <option value="medium">Medium - 15 steps</option>
+            <option value="long">Long - 30 steps</option>
+          </select>
+        </div>
+
+        <button type="submit" id="customerAnalyzeButton">
+          Analyze customer dataset
+        </button>
+
+      </form>
+
+      <div
+        id="customerFileName"
+        class="customer-file-name"
+        aria-live="polite"
+      >
+        No dataset selected.
       </div>
 
-      <div id="customerDatasetSummary" class="customer-summary-grid"></div>
-
-      <div class="customer-execution">
-        <h4>Module execution summary</h4>
-        <div id="customerExecutionSummary" class="customer-summary-grid"></div>
+      <div
+        id="customerAnalysisStatus"
+        class="customer-analysis-status"
+        role="status"
+        aria-live="polite"
+      >
+        Ready for a customer dataset.
       </div>
 
-      <div class="customer-module-grid">
-        <article class="customer-module" id="customerQuality">
-          <div class="customer-module-heading">
-            <h4>Data quality</h4>
-            <span class="customer-module-status"></span>
-          </div>
-          <div class="customer-module-content"></div>
-        </article>
+      <!-- CUSTOMER ANALYSIS RESULTS -->
 
-        <article class="customer-module" id="customerAnomalies">
-          <div class="customer-module-heading">
-            <h4>Anomaly screening</h4>
-            <span class="customer-module-status"></span>
-          </div>
-          <div class="customer-module-content"></div>
-        </article>
+      <div id="customerAnalysisResults" class="customer-results" hidden>
 
-        <article class="customer-module" id="customerEligibility">
-          <div class="customer-module-heading">
-            <h4>Forecasting eligibility</h4>
-            <span class="customer-module-status"></span>
+        <div class="customer-result-heading">
+          <div>
+            <div class="eyebrow">ANALYSIS REPORT</div>
+            <h3 id="customerResultTitle">Customer analysis</h3>
           </div>
-          <div class="customer-module-content"></div>
-        </article>
 
-        <article class="customer-module" id="customerLoadForecast">
-          <div class="customer-module-heading">
-            <h4>Load forecasting</h4>
-            <span class="customer-module-status"></span>
-          </div>
-          <div class="customer-module-content"></div>
-        </article>
+          <span id="customerOverallStatus" class="customer-status-tag">--</span>
+        </div>
 
-        <article class="customer-module" id="customerRenewableForecast">
-          <div class="customer-module-heading">
-            <h4>Renewable forecasting</h4>
-            <span class="customer-module-status"></span>
-          </div>
-          <div class="customer-module-content"></div>
-        </article>
+        <div id="customerDatasetSummary" class="customer-summary-grid"></div>
 
-        <article class="customer-module" id="customerTransformer">
-          <div class="customer-module-heading">
-            <h4>Transformer analysis</h4>
-            <span class="customer-module-status"></span>
-          </div>
-          <div class="customer-module-content"></div>
-        </article>
+        <div class="customer-execution">
+          <h4>Module execution summary</h4>
+          <div id="customerExecutionSummary" class="customer-summary-grid"></div>
+        </div>
+
+        <div class="customer-module-grid">
+
+          <article class="customer-module" id="customerQuality">
+            <div class="customer-module-heading">
+              <h4>Data quality</h4>
+              <span class="customer-module-status"></span>
+            </div>
+            <div class="customer-module-content"></div>
+          </article>
+
+          <article class="customer-module" id="customerAnomalies">
+            <div class="customer-module-heading">
+              <h4>Anomaly screening</h4>
+              <span class="customer-module-status"></span>
+            </div>
+            <div class="customer-module-content"></div>
+          </article>
+
+          <article class="customer-module" id="customerEligibility">
+            <div class="customer-module-heading">
+              <h4>Forecasting eligibility</h4>
+              <span class="customer-module-status"></span>
+            </div>
+            <div class="customer-module-content"></div>
+          </article>
+
+          <article class="customer-module" id="customerLoadForecast">
+            <div class="customer-module-heading">
+              <h4>Load forecasting</h4>
+              <span class="customer-module-status"></span>
+            </div>
+            <div class="customer-module-content"></div>
+          </article>
+
+          <article class="customer-module" id="customerRenewableForecast">
+            <div class="customer-module-heading">
+              <h4>Renewable forecasting</h4>
+              <span class="customer-module-status"></span>
+            </div>
+            <div class="customer-module-content"></div>
+          </article>
+
+          <article class="customer-module" id="customerTransformer">
+            <div class="customer-module-heading">
+              <h4>Transformer analysis</h4>
+              <span class="customer-module-status"></span>
+            </div>
+            <div class="customer-module-content"></div>
+          </article>
+
+        </div>
+
+        <div class="customer-processing">
+          <h4>Processing and isolation</h4>
+          <div id="customerProcessingDetails"></div>
+        </div>
+
+        <div class="customer-limitations">
+          <h4>Interpretation and limitations</h4>
+          <ul id="customerLimitations"></ul>
+        </div>
+
       </div>
 
-      <div class="customer-processing">
-        <h4>Processing and isolation</h4>
-        <div id="customerProcessingDetails"></div>
-      </div>
-
-      <div class="customer-limitations">
-        <h4>Interpretation and limitations</h4>
-        <ul id="customerLimitations"></ul>
-      </div>
     </div>
-    </div>
+
   </section>
 
-  <footer>GRIDPULSE · SIMULATED DIGITAL TWIN · NOT FOR CONNECTION TO PHYSICAL GRID EQUIPMENT</footer>
+  <footer>
+    GRIDPULSE · SIMULATED DIGITAL TWIN · NOT FOR CONNECTION TO PHYSICAL GRID EQUIPMENT
+  </footer>
+
 </main>
+
 <script src="/static/app.js"></script>
-</body></html>
+
+</body>
+</html>
